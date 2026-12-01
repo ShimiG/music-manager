@@ -56,7 +56,9 @@ Music Manager was developed with AI used in two stages.
 
 Review process: the developer configured Claude Code to always explain the reasoning behind every change. The developer reviews each change by reading its full explanation and then testing the result personally, in addition to the tests run after each update.
 
-Secrets: the developer never shares API keys, tokens or other secrets with any AI tool, and the code worked on with AI contains no credentials.
+Automated agents: three Claude Code agents, defined in `.claude/agents/`, run through GitHub Actions. The Exploiter boots the app and attempts real exploits against it each week; The Clogger turns its findings into a prioritized remediation plan with a suggested fix for each; the Product Discovery agent compares the app with similar products every two weeks and writes a prioritized feature roadmap. Their reports open pull requests, and each finding or suggestion becomes a GitHub issue.
+
+Secrets: the developer never pastes secrets into an AI tool; CI passes only the tokens the AI GitHub Action needs to run, through GitHub's encrypted repository secrets. The code worked on with AI contains no credentials.
 
 ## Known limitations
 
