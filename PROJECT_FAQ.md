@@ -49,7 +49,14 @@ Music Manager does not expose or connect to any MCP server, does not call a host
 
 ## How AI was used
 
-Music Manager's statement on how AI was used during development: not documented. The project owner has not yet supplied the text for this section. This section is written only from the owner's own statement and is not inferred from the source code, the CI workflows or the commit history. Until the statement is added, this file does not answer questions about how AI tools were used to build Music Manager, and no conclusion about the extent of AI assistance should be drawn from it.
+Music Manager was developed with AI used in two stages.
+
+- Stage one, AI as a learning tool: the developer wrote the code personally and used Gemini to explain concepts and techniques they did not yet know, explicitly asking it not to write the code.
+- Stage two, AI as an implementer: to speed up development, the developer moved to Claude Code and let it implement updates to the project. This work followed a roadmap and build phases the developer designed at the start of the project and updated along the way, and development was broken into small increments.
+
+Review process: the developer configured Claude Code to always explain the reasoning behind every change. The developer reviews each change by reading its full explanation and then testing the result personally, in addition to the tests run after each update.
+
+Secrets: the developer never shares API keys, tokens or other secrets with any AI tool, and the code worked on with AI contains no credentials.
 
 ## Known limitations
 
