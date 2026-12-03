@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!-- The music-server sidecar is a Node single executable. V8 needs a JIT,
+       which the hardened runtime forbids unless these are granted; without
+       them macOS kills the sidecar at launch and the app shows "Failed to
+       fetch" on login. Node's own release builds carry the same entitlements. -->
+  <key>com.apple.security.cs.allow-jit</key>
+  <true/>
+  <key>com.apple.security.cs.allow-unsigned-executable-memory</key>
+  <true/>
+  <key>com.apple.security.cs.disable-executable-page-protection</key>
+  <true/>
+  <!-- yt-dlp is a PyInstaller executable: at launch it unpacks its own Python
+       framework into a temp folder and dlopen()s it. Library validation
+       rejects that (the unpacked framework has no matching Team ID), so
+       yt-dlp dies with "Failed to load Python shared library" and the app
+       reports it as missing even though it shipped with the app. -->
+  <key>com.apple.security.cs.disable-library-validation</key>
+  <true/>
+</dict>
+</plist>
