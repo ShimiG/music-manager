@@ -169,7 +169,17 @@ before starting it.
 ## Signing (not automated yet)
 
 - **macOS:** the build is signed ad hoc (`bundle.macOS.signingIdentity: "-"`
-  in `tauri.conf.json`), which is enough to run locally.
+  in `tauri.conf.json`), which is enough to run locally. Tauri signs with the
+  hardened runtime, and `music-server` is a Node executable whose JIT the
+  hardened runtime forbids by default: `src-tauri/Entitlements.plist`
+  (`bundle.macOS.entitlements`) grants `allow-jit`,
+  `allow-unsigned-executable-memory` and `disable-executable-page-protection`.
+  Without it macOS kills the sidecar as soon as the app starts it, and the app
+  shows "Failed to fetch" on the login screen. The same file grants
+  `disable-library-validation` for `yt-dlp`, a PyInstaller executable that
+  unpacks and loads its own Python framework at launch; without it yt-dlp
+  fails with "Failed to load Python shared library" and Settings → System
+  reports it as not found.
   Distributing outside your own machine needs a Developer ID signature with
   the hardened runtime and notarisation. Tauri can sign the sidecars as part of
   `tauri build` once signing identities are configured.
