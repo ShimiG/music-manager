@@ -220,26 +220,34 @@ describe('parseTitle', () => {
         const parsed = parseTitle(hostile, DP);
         expect(parsed.variants.has('live')).toBe(true);
         expect(parsed.core.startsWith('song x')).toBe(true);
-        // Best of three, after the warm-up above. The quadratic version took
-        // seconds here; a fixed millisecond budget, though, depends on the
-        // machine (a loaded CI runner measured 76 ms against a 50 ms limit).
-        // So check the growth instead: doubling the input must roughly double
-        // the time (linear), not quadruple it, plus a generous absolute cap.
-        const bestOf = (title) => {
-            let best = Infinity;
-            for (let i = 0; i < 3; i++) {
-                const started = process.hrtime.bigint();
-                parseTitle(title, DP);
-                best = Math.min(best, Number(process.hrtime.bigint() - started) / 1e6);
-            }
-            return best;
+        // The quadratic version took seconds here. A fixed millisecond budget
+        // depends on the machine (a loaded CI runner measured 76 ms against a
+        // 50 ms limit), so check the growth instead: four times the input must
+        // take about four times as long (linear), not sixteen (quadratic).
+        // The limit of 8 sits halfway between them on a log scale, so noise
+        // must double one side to flip the verdict. Comparing 2x against a
+        // limit of 3 left only 1.5x of room: a run of ~15 ms vs ~30 ms failed
+        // at 3.06 on CI when one GC pause or scheduler hiccup hit the larger run.
+        const time = (title) => {
+            const started = process.hrtime.bigint();
+            parseTitle(title, DP);
+            return Number(process.hrtime.bigint() - started) / 1e6;
         };
-        const doubled = `Song ${'(x '.repeat(depth * 2)}Live${') '.repeat(depth * 2)}`;
-        parseTitle(doubled, DP); // warm-up
-        const singleMs = bestOf(hostile);
-        const doubleMs = bestOf(doubled);
-        expect(doubleMs / Math.max(singleMs, 1)).toBeLessThan(3);
+        let singleMs = time(hostile); // after the warm-up parse above
+        // Fails fast on a quadratic parser before it is given 4x the input.
         expect(singleMs).toBeLessThan(500);
+        const quadrupled = `Song ${'(x '.repeat(depth * 4)}Live${') '.repeat(depth * 4)}`;
+        // Minimum of interleaved samples: noise only ever adds time, and
+        // interleaving makes a slow stretch of the runner hit both sizes. The
+        // deadline bounds a quadratic parser that slipped under the cap above
+        // (16x of up to 500 ms per sample); a linear one finishes in well under it.
+        let quadrupleMs = Infinity;
+        const deadline = Date.now() + 5000;
+        for (let i = 0; i < 5 && (i === 0 || Date.now() < deadline); i++) {
+            quadrupleMs = Math.min(quadrupleMs, time(quadrupled));
+            singleMs = Math.min(singleMs, time(hostile));
+        }
+        expect(quadrupleMs / Math.max(singleMs, 1)).toBeLessThan(8);
     });
 
     it('puts an unclosed bracket back as text and ignores a stray closer', () => {
