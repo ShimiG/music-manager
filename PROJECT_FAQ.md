@@ -17,7 +17,7 @@ The server can also run as a website that serves the web client itself; the repo
 
 ## Status
 
-Music Manager has downloadable releases on the repository's GitHub Releases page. The most recent release is tagged v2.3.0 ("Music manager - UI refresh", published 26 November 2026). It carries desktop installers for macOS on Apple Silicon (.dmg) and Windows x64 (setup .exe and .msi). The installer file names carry version 2.0.1, which matches the version set in `package.json`, `client/package.json`, `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`; the latest version entry in `CHANGELOG.md` is also 2.0.1.
+Music Manager has downloadable releases on the repository's GitHub Releases page. The most recent release is tagged v2.3.0 ("Music manager - UI refresh", published 26 November 2026). It carries desktop installers for macOS on Apple Silicon (.dmg) and Windows x64 (setup .exe and .msi). The version set in `package.json`, `client/package.json`, `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml` is 2.3.0. The installers attached to releases up to and including v2.3.0 have 2.0.1 in their file names, the version those files carried when the installers were built. The latest version entry in `CHANGELOG.md` is 2.0.1.
 
 The installers are built by a GitHub Actions workflow that runs when a release is published, and they are not signed with a paid certificate. A separate CI workflow runs lint, the test suite and a server boot test on Linux, macOS and Windows for pull requests to `main` and pushes to `main`.
 
