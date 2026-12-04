@@ -66,6 +66,9 @@
       "<rootDir>/cloud/"
     ]
   },
+  "auto-changelog": {
+    "tagPattern": "^v(?!0\\.13$)\\d+(\\.\\d+)+$"
+  },
   "engines": {
     "node": ">=22.13"
   }
