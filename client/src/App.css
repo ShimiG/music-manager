@@ -499,6 +499,22 @@
 .btn-neutral:hover:not(:disabled) { background: var(--surface-500); }
 .btn-neutral:disabled { cursor: wait; opacity: .6; }
 .load-more { display: block; margin: 20px auto; }
+/* An action that cannot be undone; .is-solid is the one that carries it out. */
+.btn-danger {
+  padding: 8px 15px;
+  border: 1px solid var(--danger-border);
+  border-radius: 20px;
+  background: transparent;
+  color: var(--danger-soft);
+  font: inherit;
+  font-weight: bold;
+  cursor: pointer;
+}
+.btn-danger:hover:not(:disabled) { background: var(--danger-tint); }
+.btn-danger.is-solid { border-color: var(--danger-soft); background: var(--danger-soft); color: var(--ink-on-light); }
+.btn-danger.is-solid:hover:not(:disabled) { background: var(--danger-soft); filter: brightness(.9); }
+.btn-danger:disabled { cursor: wait; opacity: .6; }
+.btn-danger:focus-visible { outline: 2px solid var(--text-primary); outline-offset: 2px; }
 /* A pill in a service's fill (or the accent): --pill-fill / --pill-on-fill. */
 .fill-pill {
   padding: 10px 20px;
@@ -854,6 +870,8 @@ button.create-tile:hover { background: var(--accent-tint-strong); }
 .playlist-head-title { display: flex; flex-wrap: wrap; align-items: center; gap: 15px; min-width: 0; }
 .playlist-head h2 { margin: 0; }
 .playlist-head .btn-neutral { padding: 8px 15px; }
+.playlist-head-actions,
+.delete-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 20px; }
 .card-grid.is-small { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 15px; margin-top: 15px; }
 .list-message.is-panel { grid-column: 1 / -1; padding: 20px; }

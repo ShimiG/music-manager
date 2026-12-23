@@ -312,6 +312,8 @@ app.get('/api/custom-playlists', requireAuth, playlistController.getCustomPlayli
 app.post('/api/custom-playlists', requireAuth, playlistController.createCustomPlaylist);
 app.get('/api/custom-playlists/:playlistId/tracks', requireAuth, playlistController.getCustomPlaylistTracks);
 app.post('/api/custom-playlists/:playlistId/tracks', requireAuth, playlistController.addTrackToPlaylist);
+app.delete('/api/custom-playlists/:playlistId', requireAuth, playlistController.deleteCustomPlaylist);
+app.delete('/api/custom-playlists/:playlistId/tracks/:source/:externalId', requireAuth, playlistController.removeTrackFromPlaylist);
 
 // --- 404 (JSON, not Express's default HTML) ---
 app.use((req, res) => {

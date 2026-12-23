@@ -211,8 +211,6 @@ Tests: PKCE challenge, token grants, single-use refresh handling, app-token cach
 
 ### Leftovers from finished stages (no issue yet)
 
-- Remove a track from a custom playlist; delete a playlist (the API and UI
-  only create and add today).
 - The Repeat button in the player bar does nothing yet.
 - Remove the legacy `/search`, `/playlists` and `/api/soundcloud/*` aliases
   (deprecated in v2.0.0).

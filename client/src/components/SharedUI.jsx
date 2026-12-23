@@ -150,6 +150,35 @@ const QueueButton = ({ track, onQueue }) => {
     );
 };
 
+// "✕" in a row of a custom playlist: takes the track out of it. `onRemove`
+// makes the call and handles its outcome; the row goes away when it worked.
+const RemoveButton = ({ track, onRemove }) => {
+    const [busy, setBusy] = useState(false);
+    const remove = async (e) => {
+        e.stopPropagation();
+        if (busy) return;
+        setBusy(true);
+        try {
+            await onRemove(track);
+        } finally {
+            setBusy(false);
+        }
+    };
+    return (
+        <button
+            type="button"
+            className="queue-remove pressable"
+            onClick={remove}
+            disabled={busy}
+            aria-label={`Remove ${track.title} from this playlist`}
+            data-tip="Remove from this playlist"
+            data-tip-pos="end"
+        >
+            ✕
+        </button>
+    );
+};
+
 // The cover's overlay: ▶ on hover; on the current track always shown, with
 // equaliser bars in the service's colour while it plays.
 const CoverOverlay = ({ current, playing, colour }) => (
@@ -165,7 +194,7 @@ const CoverOverlay = ({ current, playing, colour }) => (
 //  LIST ROW
 // The cover, title and service line are one button that plays the track (or
 // pauses it, if it is the one playing). Actions show on hover or focus.
-export const TrackRow = ({ track, onPlay, onQueue, onLike, onUnlike, likedInitially = false, canAddToPlaylist = false, imageSize = 50 }) => {
+export const TrackRow = ({ track, onPlay, onQueue, onLike, onUnlike, likedInitially = false, onRemove, canAddToPlaylist = false, imageSize = 50 }) => {
     const { currentTrack, isPlaying, togglePlay } = useMusic();
     const blocked = track.playable === false;
     const service = serviceOf(track.source || DEFAULT_SOURCE);
@@ -178,7 +207,8 @@ export const TrackRow = ({ track, onPlay, onQueue, onLike, onUnlike, likedInitia
         else onPlay(track);
     };
     const tip = blocked ? 'This track is unavailable right now.' : `${track.title} · ${artist}`;
-    const hasActions = !blocked && ((onLike || onUnlike) || canAddToPlaylist || onQueue);
+    // A track that cannot play can still be taken out of a playlist.
+    const hasActions = Boolean(onRemove) || (!blocked && ((onLike || onUnlike) || canAddToPlaylist || onQueue));
 
     return (
         // The slot holds the 2px gap, so VirtualList measures it with the row.
@@ -218,9 +248,10 @@ export const TrackRow = ({ track, onPlay, onQueue, onLike, onUnlike, likedInitia
                 <TrackBadges track={track} />
                 {hasActions && (
                     <span className="track-row-actions hover-reveal">
-                        {(onLike || onUnlike) && <LikeButton track={track} onLike={onLike} onUnlike={onUnlike} initiallyLiked={likedInitially} />}
-                        {canAddToPlaylist && <AddToPlaylist track={track} />}
-                        {onQueue && <QueueButton track={track} onQueue={onQueue} />}
+                        {!blocked && (onLike || onUnlike) && <LikeButton track={track} onLike={onLike} onUnlike={onUnlike} initiallyLiked={likedInitially} />}
+                        {!blocked && canAddToPlaylist && <AddToPlaylist track={track} />}
+                        {!blocked && onQueue && <QueueButton track={track} onQueue={onQueue} />}
+                        {onRemove && <RemoveButton track={track} onRemove={onRemove} />}
                     </span>
                 )}
                 <span className="track-row-duration">{formatTime(track.durationSec)}</span>

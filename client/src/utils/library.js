@@ -4,6 +4,7 @@
 // like again.
 import { apiFetch } from './api';
 import { paths, CODES, serviceOf } from './services';
+import { customPlaylistPath, customPlaylistTrackPath } from './customPlaylists';
 
 export async function likeTrack(source, trackId) {
     try {
@@ -51,4 +52,12 @@ export async function addTrackToCustomPlaylist(playlistId, track) {
             thumbnail: track.thumbnail || track.image || null
         }
     });
+}
+
+export async function deleteCustomPlaylist(playlistId) {
+    return apiFetch(customPlaylistPath(playlistId), { method: 'DELETE' });
+}
+
+export async function removeTrackFromCustomPlaylist(playlistId, track) {
+    return apiFetch(customPlaylistTrackPath(playlistId, track), { method: 'DELETE' });
 }
