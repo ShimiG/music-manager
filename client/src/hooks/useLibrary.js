@@ -58,9 +58,11 @@ function usePagedList(key, pathFor, { enabled = true } = {}) {
     const reload = useCallback(() => fetchPage(undefined, false), [fetchPage]);
 
     // Lets a caller drop an item locally (e.g. after unliking) without a refetch.
+    // Only from the list it was asked for: another may be showing by the time
+    // the server has answered.
     const removeItem = useCallback((predicate) => {
-        setState(s => ({ ...s, items: s.items.filter(item => !predicate(item)) }));
-    }, []);
+        setState(s => (s.key === key ? { ...s, items: s.items.filter(item => !predicate(item)) } : s));
+    }, [key]);
 
     return { ...current, hasMore: Boolean(current.nextCursor), loadMore, reload, removeItem };
 }

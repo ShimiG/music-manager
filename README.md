@@ -304,6 +304,7 @@ does not work there (YouTube often refuses data-centre addresses).
 | `GET /api/artwork/colors?url=` | JWT, rate-limited | Theme colours from a cover image (see below) |
 | `GET /history`, `POST /history` | JWT | Play history |
 | `GET/POST /api/custom-playlists`, `.../:playlistId/tracks` | JWT | Local playlists |
+| `DELETE /api/custom-playlists/:playlistId`, `.../:playlistId/tracks/:source/:externalId` | JWT | Delete a local playlist; take one track out of it |
 | `GET/POST /api/local/folders`, `POST .../:id/rescan`, `DELETE .../:id` | JWT | Music folders on this computer; adding one starts a background scan and its tracks appear as `source=local` in the Library and Search |
 
 ## Notes & known limitations

@@ -200,6 +200,50 @@ const addTrackToPlaylist = async (req, res, next) => {
     }
 };
 
+// Deletes a playlist and what it listed (playlist_tracks goes with it: ON
+// DELETE CASCADE). The shared `tracks` rows stay: history and other playlists
+// use them.
+const deleteCustomPlaylist = async (req, res, next) => {
+    const db = req.app.locals.db;
+    try {
+        // The owner is part of the statement itself, so there is no moment
+        // between checking and deleting.
+        const result = await db.run(
+            `DELETE FROM playlists WHERE id = ? AND user_id = ?`,
+            [req.params.playlistId, req.userId]
+        );
+        if (result.changes === 0) return res.status(404).json({ error: 'Playlist not found' });
+        cloudSync.touch(req.userId, ['playlists', 'playlist_tracks']);
+        return res.status(204).end();
+    } catch (error) {
+        return next(error);
+    }
+};
+
+// Takes one track out of a playlist. A track is named by its source and its id
+// there, the same pair the track lists return.
+const removeTrackFromPlaylist = async (req, res, next) => {
+    const db = req.app.locals.db;
+    const { playlistId, source, externalId } = req.params;
+    try {
+        if (!(await assertPlaylistOwnership(db, playlistId, req.userId))) {
+            return res.status(404).json({ error: 'Playlist not found' });
+        }
+        const result = await db.run(
+            `DELETE FROM playlist_tracks
+             WHERE playlist_id = ? AND track_id IN (
+                SELECT t.id FROM tracks t JOIN sources s ON s.id = t.source_id
+                WHERE s.name = ? AND t.external_id = ?)`,
+            [playlistId, source, externalId]
+        );
+        if (result.changes === 0) return res.status(404).json({ error: 'Track is not in this playlist' });
+        cloudSync.touch(req.userId, ['playlists', 'playlist_tracks']);
+        return res.status(204).end();
+    } catch (error) {
+        return next(error);
+    }
+};
+
 const getCustomPlaylistTracks = async (req, res, next) => {
     const db = req.app.locals.db;
     const { playlistId } = req.params;
@@ -236,5 +280,7 @@ module.exports = {
     addTrackToPlaylist,
     createCustomPlaylist,
     getCustomPlaylists,
-    getCustomPlaylistTracks
+    getCustomPlaylistTracks,
+    deleteCustomPlaylist,
+    removeTrackFromPlaylist
 };

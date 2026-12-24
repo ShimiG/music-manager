@@ -1,6 +1,6 @@
 // Local custom playlists as a provider, over the existing SQLite tables, so the
 // client has one code path for every source. Read-only through this interface;
-// creating playlists and adding tracks stay on the /api/custom-playlists routes.
+// creating and deleting playlists, and adding and removing tracks, are on the /api/custom-playlists routes.
 //
 // No token: the user's own session (req.userId) is the only credential.
 // Pagination is by row id, passed through as the opaque cursor.

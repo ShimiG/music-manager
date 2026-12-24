@@ -250,14 +250,16 @@ describe('the same data on both computers', () => {
         expect(await playlists(A)).toEqual(['Empty (0)', 'From B (0)', 'Road Trip (3)']);
         expect((await history(A))[0]).toBe('Song Five');
 
-        // A removes a track and a whole playlist (no screen for it yet, so directly).
-        await A.db.run(`DELETE FROM playlist_tracks WHERE title = 'Song Two'`);
-        await A.db.run(`DELETE FROM playlists WHERE name = 'Empty'`);
+        // A removes a track and a whole playlist.
+        const idOn = async (c, name) => (await on(c).get('/api/custom-playlists')).body.find((p) => p.name === name).id;
+        const songTwo = (await on(A).get(`/api/custom-playlists/${await idOn(A, 'Road Trip')}/tracks`)).body.find((t) => t.title === 'Song Two');
+        expect((await on(A).del(`/api/custom-playlists/${await idOn(A, 'Road Trip')}/tracks/${songTwo.source}/${songTwo.id}`)).statusCode).toBe(204);
+        expect((await on(A).del(`/api/custom-playlists/${await idOn(A, 'Empty')}`)).statusCode).toBe(204);
         await settle();
         expect(await tracksOf(B, 'Road Trip')).toEqual(['Song One', 'Song Five']);
         expect(await playlists(B)).toEqual(['From B (0)', 'Road Trip (2)']);
         // Deleting a playlist takes its tracks with it, on the other computer too.
-        await B.db.run(`DELETE FROM playlists WHERE name = 'Road Trip'`);
+        expect((await on(B).del(`/api/custom-playlists/${await idOn(B, 'Road Trip')}`)).statusCode).toBe(204);
         await syncNow(B);
         await syncNow(A);
         expect(await playlists(A)).toEqual(['From B (0)']);

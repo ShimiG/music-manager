@@ -3,12 +3,14 @@ import { PlaylistCard, TrackRow } from './SharedUI';
 import SourcePicker from './SourcePicker';
 import VirtualList from './VirtualList';
 import LocalFoldersPanel from './LocalFoldersPanel';
+import DeletePlaylist from './DeletePlaylist';
 import { useMusic } from '../context/hook';
 import { useSources } from '../hooks/useSources';
 import { useLibrary, usePlaylistTracks } from '../hooks/useLibrary';
 import { describeSourceError } from '../utils/services';
-import { likeTrack, unlikeTrack, createCustomPlaylist } from '../utils/library';
+import { likeTrack, unlikeTrack, createCustomPlaylist, deleteCustomPlaylist, removeTrackFromCustomPlaylist } from '../utils/library';
 import { toast } from '../utils/toast';
+import { deletedToast, removedToast } from '../utils/customPlaylists';
 
 
 // One error panel for every source: "Connect <label>" / "Reconnect <label>"
@@ -184,6 +186,38 @@ export default function LibraryView({ active = true }) {
         }
         : undefined;
 
+    // Only the user's own playlists can be changed here. The other screens that
+    // list playlists read them when they open, so only this list needs telling.
+    const deletePlaylist = async () => {
+        const { id, name } = selectedPlaylist;
+        try {
+            await deleteCustomPlaylist(id);
+        } catch (err) {
+            // Already gone (deleted on another computer): the same outcome.
+            if (err.status !== 404) {
+                toast(err.message || 'Could not delete the playlist.', { kind: 'error' });
+                return;
+            }
+        }
+        toast(deletedToast(name));
+        playlists.removeItem(p => p.id === id);
+        setSelectedPlaylist(open => (open && open.source === 'custom' && open.id === id ? null : open));
+        reloadPlaylists();
+    };
+    const removeTrack = async (track) => {
+        const { id, name } = selectedPlaylist;
+        try {
+            await removeTrackFromCustomPlaylist(id, track);
+            toast(removedToast(track.title, name));
+            // Dropped in place: reloading would go back to the first page.
+            tracks.removeItem(t => t.id === track.id && t.source === track.source);
+            reloadPlaylists(); // the song count on its card
+        } catch (err) {
+            toast(err.message || 'Could not remove the track.', { kind: 'error' });
+            if (err.status === 404) reloadTracks(); // changed elsewhere: show what is there now
+        }
+    };
+
     if (!selectedPlaylist) {
         return (
             <div className="library-view" style={{ padding: '20px' }}>
@@ -261,9 +295,12 @@ export default function LibraryView({ active = true }) {
                         </a>
                     )}
                 </div>
-                <button type="button" className="fill-pill pressable" onClick={handlePlayAll} disabled={tracks.items.length === 0}>
-                    ▶ Play all
-                </button>
+                <div className="playlist-head-actions">
+                    {openIsCustom && <DeletePlaylist key={selectedPlaylist.id} name={selectedPlaylist.name} onDelete={deletePlaylist} />}
+                    <button type="button" className="fill-pill pressable" onClick={handlePlayAll} disabled={tracks.items.length === 0}>
+                        ▶ Play all
+                    </button>
+                </div>
             </div>
 
             <div className="track-list">
@@ -273,14 +310,14 @@ export default function LibraryView({ active = true }) {
                         items={tracks.items}
                         rowHeight={68}
                         renderRow={(track, index) => (
-                            <TrackRow key={`pl-track-${track.source}-${track.id}-${index}`} track={track} onPlay={playInList} onQueue={addToQueue} onLike={onLike} onUnlike={onUnlike} likedInitially={inLiked} canAddToPlaylist={selectedPlaylist.source !== 'custom'} />
+                            <TrackRow key={`pl-track-${track.source}-${track.id}-${index}`} track={track} onPlay={playInList} onQueue={addToQueue} onLike={onLike} onUnlike={onUnlike} likedInitially={inLiked} onRemove={openIsCustom ? removeTrack : undefined} canAddToPlaylist={selectedPlaylist.source !== 'custom'} />
                         )}
                     />
                 )}
                 {!tracks.error && tracks.loading && tracks.items.length === 0 && (
                     <div className="list-message is-panel">Loading tracks…</div>
                 )}
-                {!tracks.error && tracks.loaded && !tracks.loading && tracks.items.length === 0 && (
+                {!tracks.error && tracks.loaded && !tracks.loading && !tracks.hasMore && tracks.items.length === 0 && (
                     <div className="list-message is-panel">This playlist is empty.</div>
                 )}
             </div>
