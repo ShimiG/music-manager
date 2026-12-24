@@ -10,6 +10,8 @@
 // One entry per request for audio that a person would notice: not the
 // requests that only prepare the next track, and not the follow-up requests a
 // browser makes for further parts of a file it is already playing.
+const { mediaTokenAccount } = require('./mediaToken');
+
 const MAX_ENTRIES = 60;
 const MAX_REASON_CHARS = 300;
 const MAX_NOTES = 3;
@@ -119,22 +121,25 @@ function reason(res, text, { failed = false } = {}) {
 }
 
 /**
- * A request turned away before it reached a handler (the rate limit). Nobody
- * has been identified at that point, so it belongs to no account, and a burst
- * of them is one entry (the latest), not sixty that push everything else out.
+ * A request turned away before it reached a handler (the rate limit, a refused
+ * media token). It belongs to the account its media token was issued to, even
+ * if that token has expired; without such a token it belongs to nobody, and
+ * only the installation's owner sees it (issue #120). A burst from one account
+ * is one entry (the latest), not sixty that push everything else out.
  */
 function rejected(req, text) {
     const query = (req && req.query) || {};
+    const userId = mediaTokenAccount(query.t);
     const last = entries[entries.length - 1];
-    if (last && last.turnedAway) entries.pop();
+    if (last && last.turnedAway && last.userId === userId) entries.pop();
     add({
-        n: ++counter, at: Date.now(), userId: null,
+        n: ++counter, at: Date.now(), userId,
         source: tidy(query.source || 'youtube').toLowerCase().slice(0, 32), id: tidy(query.videoId || '').slice(0, 64), seek: 0,
         status: 'failed', ms: 0, addressMs: null, addressFrom: null, how: null, reason: tidy(text), notes: [], player: null, turnedAway: true
     });
 }
 
-const NEVER_ARRIVED = 'no request for this track reached the server';
+const NEVER_ARRIVED = 'no request for this track from this account reached the server';
 const PLAYER_SAID_WITHIN_MS = 3 * 60 * 1000;
 
 /**
@@ -142,16 +147,18 @@ const PLAYER_SAID_WITHIN_MS = 3 * 60 * 1000;
  * browser's own media error). Attached to that play's entry, so one list
  * holds both sides. When there is no entry, the request never got here (or
  * went to another program on the same port): that is noted as such.
+ * `owner`: the caller is the installation's owner, who may also see (and so
+ * add to) entries that belong to nobody.
  * Returns the entry as recent() would.
  */
-function playerSaid({ userId, source: rawSource, id: rawId, text }) {
+function playerSaid({ userId, owner = false, source: rawSource, id: rawId, text }) {
     const source = tidy(rawSource).slice(0, 32);
     const id = tidy(rawId).slice(0, 64);
     const since = Date.now() - PLAYER_SAID_WITHIN_MS;
     let entry = null;
     for (let i = entries.length - 1; i >= 0 && !entry; i--) {
         const e = entries[i];
-        if (e.at >= since && e.source === source && e.id === id && (e.userId === null || e.userId === userId)) entry = e;
+        if (e.at >= since && e.source === source && e.id === id && (e.userId === userId || (owner && e.userId === null))) entry = e;
     }
     if (!entry) {
         entry = add({
@@ -167,13 +174,13 @@ function playerSaid({ userId, source: rawSource, id: rawId, text }) {
 const shown = ({ failed, turnedAway, userId, ...rest }) => rest; // eslint-disable-line no-unused-vars
 
 /**
- * The latest entries, newest first. `userId`: only that account's (and those
- * that belong to nobody); null: everyone's (the installation's owner).
+ * The latest entries, newest first. `userId`: only that account's; null:
+ * everyone's and those that belong to nobody (the installation's owner).
  */
 function recent({ userId = null, limit = 20, source, id } = {}) {
     const max = Math.max(1, Math.min(MAX_ENTRIES, Number(limit) || 20));
     return entries
-        .filter((e) => (userId === null || e.userId === null || e.userId === userId)
+        .filter((e) => (userId === null || e.userId === userId)
             && (!source || e.source === source) && (!id || e.id === String(id)))
         .slice(-max)
         .reverse()

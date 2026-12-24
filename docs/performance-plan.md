@@ -309,7 +309,7 @@ Two kinds of failure leave nothing in the log at all, and both are covered:
   browser said (`POST /api/system/plays/player-error`), and that goes into
   the same entry: "the server sent the audio after 2.0 s; the player
   reported: …" means the browser could not use what it got; "no request for
-  this track reached the server" means the request went somewhere else or
+  this track from this account reached the server" means the request went somewhere else or
   nowhere (another program on the port, something blocking it).
 
 Checked in the browser against a stand-in yt-dlp (2 s per look-up) with a
@@ -318,7 +318,7 @@ playlist of four: one refused by "YouTube", one whose audio address was dead
 appeared in the messages and in the list; the two that played show "Finding
 the audio took 2.0 s … Sound after 2.1 s". And with the browser made to
 drop one request and to garble the audio of another: "no request for this
-track reached the server" and "the server sent the audio, but the player
+track from this account reached the server" and "the server sent the audio, but the player
 did not play it: … (media error 4)".
 
 Also checked, because the owner's Mac showed every track failing with an
