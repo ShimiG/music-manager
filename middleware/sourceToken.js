@@ -4,18 +4,12 @@
 // when it is about to expire (Stage 3); the client never sees service tokens.
 //
 //   sourceToken()                 source comes from req.params.source
-//   sourceToken('youtube')        fixed source (used by the legacy alias routes)
-//   sourceToken(name, { optional: true })
+//   sourceToken({ optional: true })
 //                                 do not fail when the user is not connected;
 //                                 leave req.sourceToken undefined and stash the
 //                                 error on req.sourceTokenError (public search)
-//   sourceToken(name, { legacyCodes: true })
-//                                 emit the pre-Stage-0 codes (GOOGLE_*,
-//                                 SOUNDCLOUD_*) instead of SOURCE_*, for the
-//                                 alias routes kept for one release
 //
-// Sets: req.source, req.provider, req.sourceToken (and, for compatibility,
-// req.oauthToken for youtube and req.soundcloudToken for soundcloud).
+// Sets: req.source, req.provider, req.sourceToken.
 //
 // Error codes returned to the client (401): SOURCE_NOT_CONNECTED and
 // SOURCE_TOKEN_EXPIRED, always with `source` so one panel can say
@@ -23,17 +17,9 @@
 const { getProvider } = require('../providers');
 const { SourceError } = require('../providers/errors');
 
-const LEGACY_PREFIX = { youtube: 'GOOGLE', soundcloud: 'SOUNDCLOUD' };
-const LEGACY_TOKEN_PROP = { youtube: 'oauthToken', soundcloud: 'soundcloudToken' };
-
-function codeFor(source, code, legacyCodes) {
-    if (legacyCodes && LEGACY_PREFIX[source]) return `${LEGACY_PREFIX[source]}_${code}`;
-    return `SOURCE_${code}`;
-}
-
-module.exports = function sourceToken(fixedName = null, { optional = false, legacyCodes = false } = {}) {
+module.exports = function sourceToken({ optional = false } = {}) {
     return async (req, res, next) => {
-        const name = fixedName || req.params.source;
+        const name = req.params.source;
         const provider = getProvider(name);
         if (!provider) {
             return res.status(404).json({ error: 'Unknown source', code: 'SOURCE_UNKNOWN' });
@@ -44,9 +30,7 @@ module.exports = function sourceToken(fixedName = null, { optional = false, lega
         if (typeof provider.getToken !== 'function') return next(); // local source, nothing to fetch
 
         try {
-            const token = await provider.getToken(req.app.locals.db, req.userId);
-            req.sourceToken = token;
-            if (LEGACY_TOKEN_PROP[name]) req[LEGACY_TOKEN_PROP[name]] = token;
+            req.sourceToken = await provider.getToken(req.app.locals.db, req.userId);
             next();
         } catch (err) {
             const isAuthProblem = err instanceof SourceError && (err.code === 'NOT_CONNECTED' || err.code === 'TOKEN_EXPIRED');
@@ -68,7 +52,7 @@ module.exports = function sourceToken(fixedName = null, { optional = false, lega
                 req.sourceTokenError = err;
                 return next();
             }
-            res.status(401).json({ error: err.message, code: codeFor(name, err.code, legacyCodes), source: name });
+            res.status(401).json({ error: err.message, code: `SOURCE_${err.code}`, source: name });
         }
     };
 };

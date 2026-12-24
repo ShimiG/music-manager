@@ -1,99 +1,5 @@
-const { getYouTubeClient } = require('./youtubeClient');
-const { sendSourceError } = require('../services/errors');
 const { cleanTrackMeta } = require('../services/trackMeta');
 const cloudSync = require('../services/cloud/sync');
-
-// --- YouTube-backed endpoints (auth via sourceToken('youtube') -> req.sourceToken) ---
-
-const getYouTubeLikes = async (req, res, next) => {
-    try {
-        const youtube = getYouTubeClient(req.sourceToken);
-        const response = await youtube.videos.list({
-            part: 'snippet,contentDetails,statistics',
-            myRating: 'like',
-            maxResults: 50
-        });
-
-        const musicVideos = response.data.items.filter(video => video.snippet.categoryId === '10');
-        const normalizedItems = musicVideos.map(video => ({
-            ...video,
-            snippet: { ...video.snippet, resourceId: { videoId: video.id } }
-        }));
-
-        res.json(normalizedItems);
-    } catch (error) {
-        if (error.code === 401 || error.code === 403) {
-            return sendSourceError(res, 'SOURCE_TOKEN_EXPIRED', 'youtube');
-        }
-        console.error('Fetch Likes Error:', error.message);
-        res.status(500).json({ error: 'Failed to fetch liked videos.' });
-    }
-};
-
-const likeVideo = async (req, res, next) => {
-    const { videoId } = req.body || {};
-    if (!videoId) return res.status(400).json({ error: 'Missing videoId' });
-
-    try {
-        const youtube = getYouTubeClient(req.sourceToken);
-        await youtube.videos.rate({ id: videoId, rating: 'like' });
-        res.sendStatus(200);
-    } catch (error) {
-        if (error.code === 401 || error.code === 403) {
-            return sendSourceError(res, 'SOURCE_TOKEN_EXPIRED', 'youtube');
-        }
-        console.error('Like Video Error:', error.message);
-        res.status(500).json({ error: 'Could not like video' });
-    }
-};
-
-const getUserPlaylists = async (req, res, next) => {
-    try {
-        const youtube = getYouTubeClient(req.sourceToken);
-        const response = await youtube.playlists.list({
-            part: 'snippet,contentDetails',
-            mine: true,
-            maxResults: 50
-        });
-        res.json(response.data.items);
-    } catch (error) {
-        if (error.code === 401 || error.code === 403) {
-            return sendSourceError(res, 'SOURCE_TOKEN_EXPIRED', 'youtube');
-        }
-        console.error('Fetch Playlists Error:', error.message);
-        res.status(500).json({ error: 'Failed to fetch playlists.' });
-    }
-};
-
-const getPlaylistTracks = async (req, res, next) => {
-    const { id } = req.params;
-    if (!id) return res.status(400).json({ error: 'Missing Playlist ID' });
-
-    try {
-        const youtube = getYouTubeClient(req.sourceToken);
-        const response = await youtube.playlistItems.list({
-            part: 'snippet,contentDetails',
-            playlistId: id,
-            maxResults: 50
-        });
-
-        const tracks = response.data.items.map(item => ({
-            id: item.snippet.resourceId.videoId,
-            title: item.snippet.title,
-            artist: item.snippet.videoOwnerChannelTitle,
-            image: item.snippet.thumbnails?.high?.url || item.snippet.thumbnails?.default?.url,
-            source: 'youtube'
-        }));
-
-        res.json(tracks);
-    } catch (error) {
-        if (error.code === 401 || error.code === 403) {
-            return sendSourceError(res, 'SOURCE_TOKEN_EXPIRED', 'youtube');
-        }
-        console.error('Fetch Tracks Error:', error.message);
-        res.status(500).json({ error: 'Failed to fetch tracks' });
-    }
-};
 
 // --- Local custom playlists (auth via requireAuth middleware -> req.userId) ---
 
@@ -273,10 +179,6 @@ const getCustomPlaylistTracks = async (req, res, next) => {
 };
 
 module.exports = {
-    getYouTubeLikes,
-    likeVideo,
-    getUserPlaylists,
-    getPlaylistTracks,
     addTrackToPlaylist,
     createCustomPlaylist,
     getCustomPlaylists,

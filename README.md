@@ -49,9 +49,9 @@ history are stored in a local **SQLite** file.
   (`/history`, `/api/custom-playlists`). Identity is read from the token, never from a
   client header.
 - **Google OAuth token**: used only to call the YouTube Data API on the user's behalf
-  (`/search`, `/playlists`). Google validates this token; we pass it through.
+  (`/api/search/youtube`, `/api/library/youtube/...`). Google validates this token; we pass it through.
 - **SoundCloud OAuth 2.1 token** (authorization code + PKCE): stored per user and used
-  for `/api/soundcloud/playlists` and likes. Access tokens last about an hour; the
+  for `/api/library/soundcloud/...` (playlists and likes). Access tokens last about an hour; the
   server renews them with the single-use refresh token, so the client never sees them.
   Public search and stream resolution use one cached app-level (client credentials)
   token in the `app_tokens` table, renewed with its refresh token to stay inside
@@ -289,8 +289,6 @@ does not work there (YouTube often refuses data-centre addresses).
 | `GET /api/cloud/info`, `POST /api/cloud/login` | — | Whether a cloud address is known; sign in with the cloud account (or create it, with the registration code) → returns a JWT |
 | `GET /auth/google/url`, `GET /auth/google/callback` | JWT (callback: —) | Connect a Google/YouTube account |
 | `GET /auth/soundcloud/url`, `GET /auth/soundcloud/callback` | JWT (callback: —) | Connect a SoundCloud account (needs SoundCloud API credentials) |
-| `GET /search?q=` | Google token | Search YouTube |
-| `GET /playlists`, `GET /playlists/:id/tracks` | Google token | The user's YouTube playlists |
 | `GET /api/media/token` | JWT | Short-lived media token for the two routes below |
 | `GET /stream?videoId=&source=&t=`, `GET /duration?videoId=&source=&t=` | media token (`t`), rate-limited | Audio stream / duration; `source=spotify` plays the matched YouTube video. `&seek=N` starts at N seconds; `&prepare=1` gets the track ready in the disk cache without playing it |
 | `GET/DELETE /api/match/:source/:id`, `POST /api/match/resolve`, `.../override`, `.../report` | JWT | Match engine (see "Matching engine") |

@@ -86,19 +86,19 @@ describe('getSourceToken(youtube)', () => {
 });
 
 describe('route level: an expired YouTube token is renewed transparently', () => {
-    it('GET /playlists succeeds after a server-side refresh instead of returning 401', async () => {
+    it('GET /api/library/youtube/playlists succeeds after a server-side refresh instead of returning 401', async () => {
         app.locals.db = db;
         db.get.mockResolvedValue({ access_token: encrypt('old'), refresh_token: encrypt('r'), expires_at: Date.now() - 1000 });
         fetchMock.mockResolvedValueOnce(googleResponse(200, { access_token: 'renewed', expires_in: 3600 }));
 
         const { getYouTubeClient } = require('../controllers/youtubeClient');
         getYouTubeClient.mockReturnValue({
-            playlists: { list: jest.fn().mockResolvedValue({ data: { items: [{ id: 'PL1' }] } }) }
+            playlists: { list: jest.fn().mockResolvedValue({ data: { items: [{ id: 'PL1', snippet: { title: 'Mix' } }] } }) }
         });
 
-        const res = await request(app).get('/playlists').set(authHeader);
+        const res = await request(app).get('/api/library/youtube/playlists').set(authHeader);
         expect(res.statusCode).toBe(200);
-        expect(res.body).toEqual([{ id: 'PL1' }]);
+        expect(res.body.items.map((p) => p.id)).toEqual(['liked', 'PL1']);
         expect(getYouTubeClient).toHaveBeenCalledWith('renewed');
     });
 });

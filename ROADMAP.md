@@ -85,8 +85,9 @@ landed, mapped to the plan below:
   per-source error codes, cursor round-trip, liked-only-when-capable, custom
   ownership, like scope, generic search).
 
-Left for the next release: remove the legacy `/search`, `/playlists` and
-`/api/soundcloud/*` aliases (and the two shim middlewares); wire the custom
+The legacy `/search`, `/playlists` and `/api/soundcloud/*` aliases are gone.
+
+Left for the next release: wire the custom
 "Create Playlist" card to a real modal; move history to the normalised shape.
 
 
@@ -212,8 +213,6 @@ Tests: PKCE challenge, token grants, single-use refresh handling, app-token cach
 ### Leftovers from finished stages (no issue yet)
 
 - The Repeat button in the player bar does nothing yet.
-- Remove the legacy `/search`, `/playlists` and `/api/soundcloud/*` aliases
-  (deprecated in v2.0.0).
 - YouTube playback in the installed app is not yet confirmed on a real Mac.
   Settings → System now shows whether yt-dlp and ffmpeg were found
   and the server keeps a log file, so the next failure can be diagnosed.

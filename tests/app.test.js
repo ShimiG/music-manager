@@ -22,6 +22,17 @@ describe('Health & routing', () => {
     });
 });
 
+describe('Routes deprecated in v2.0.0 are gone', () => {
+    it.each([
+        '/search?q=x', '/playlists', '/playlists/PL1/tracks', '/api/soundcloud/status', '/api/soundcloud/search?q=x',
+        '/api/soundcloud/playlists', '/api/soundcloud/playlists/5/tracks'
+    ])('GET %s returns 404', async (url) => {
+        const res = await request(app).get(url).set(authHeader);
+        expect(res.statusCode).toBe(404);
+        expect(res.body).toEqual({ error: 'Not found' });
+    });
+});
+
 describe('Auth is enforced on protected routes', () => {
     it('GET /history with no token returns 401', async () => {
         const res = await request(app).get('/history');
@@ -44,8 +55,8 @@ describe('Auth is enforced on protected routes', () => {
         expect(res.statusCode).toBe(401);
     });
 
-    it('GET /search with no token returns 401 (login required before Google token lookup)', async () => {
-        const res = await request(app).get('/search?q=test');
+    it('GET /api/search/:source with no token returns 401 (login required before Google token lookup)', async () => {
+        const res = await request(app).get('/api/search/youtube?q=test');
         expect(res.statusCode).toBe(401);
     });
 
@@ -60,14 +71,14 @@ describe('Auth is enforced on protected routes', () => {
     });
 });
 
-describe("Stored Google connection (sourceToken('youtube') middleware)", () => {
+describe("Stored Google connection (sourceToken middleware)", () => {
     beforeEach(() => {
         app.locals.db = { get: jest.fn(), run: jest.fn(), all: jest.fn() };
     });
 
     it('returns 401 SOURCE_NOT_CONNECTED (source youtube) when the user has no stored connection', async () => {
         app.locals.db.get.mockResolvedValueOnce(undefined);
-        const res = await request(app).get('/search?q=test').set(authHeader);
+        const res = await request(app).get('/api/search/youtube?q=test').set(authHeader);
         expect(res.statusCode).toBe(401);
         expect(res.body.code).toBe('SOURCE_NOT_CONNECTED');
         expect(res.body.source).toBe('youtube');
@@ -78,7 +89,7 @@ describe("Stored Google connection (sourceToken('youtube') middleware)", () => {
             access_token: 'stored-google-token',
             expires_at: Date.now() - 1000
         });
-        const res = await request(app).get('/search?q=test').set(authHeader);
+        const res = await request(app).get('/api/search/youtube?q=test').set(authHeader);
         expect(res.statusCode).toBe(401);
         expect(res.body.code).toBe('SOURCE_TOKEN_EXPIRED');
         expect(res.body.source).toBe('youtube');
@@ -86,7 +97,7 @@ describe("Stored Google connection (sourceToken('youtube') middleware)", () => {
 
     it('looks up the connection for the token userId, never client input', async () => {
         app.locals.db.get.mockResolvedValueOnce(undefined);
-        await request(app).get('/search?q=test').set(authHeader).set('x-user-id', '999');
+        await request(app).get('/api/search/youtube?q=test').set(authHeader).set('x-user-id', '999');
         expect(app.locals.db.get.mock.calls[0][1][0]).toBe(1);
     });
 

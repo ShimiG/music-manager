@@ -6,6 +6,7 @@ const client = require('../controllers/soundcloud/client');
 const tokens = require('../controllers/soundcloud/tokens');
 const soundcloudController = require('../controllers/soundcloudController');
 const ytdlp = require('../controllers/soundcloud/ytdlp');
+const soundcloud = require('../providers/soundcloud');
 const { decrypt } = require('../services/tokenCrypto');
 const { withMedia } = require('./helpers/media');
 
@@ -43,13 +44,13 @@ describe('Auth is enforced', () => {
         expect(res.statusCode).toBe(401);
     });
 
-    it('GET /api/soundcloud/search without our login returns 401', async () => {
-        const res = await request(app).get('/api/soundcloud/search?q=test');
+    it('GET /api/search/soundcloud without our login returns 401', async () => {
+        const res = await request(app).get('/api/search/soundcloud?q=test');
         expect(res.statusCode).toBe(401);
     });
 
-    it('GET /api/soundcloud/playlists without our login returns 401', async () => {
-        const res = await request(app).get('/api/soundcloud/playlists');
+    it('GET /api/library/soundcloud/playlists without our login returns 401', async () => {
+        const res = await request(app).get('/api/library/soundcloud/playlists');
         expect(res.statusCode).toBe(401);
     });
 });
@@ -143,7 +144,7 @@ describe('Connect flow', () => {
 
 describe('Search', () => {
     it('rejects an empty query with 400', async () => {
-        const res = await request(app).get('/api/soundcloud/search?q=').set(authHeader);
+        const res = await request(app).get('/api/search/soundcloud?q=').set(authHeader);
         expect(res.statusCode).toBe(400);
     });
 
@@ -158,9 +159,9 @@ describe('Search', () => {
                 next_href: 'https://api.soundcloud.com/tracks?cursor=next'
             }));
 
-        const res = await request(app).get('/api/soundcloud/search?q=hello').set(authHeader);
+        const res = await request(app).get('/api/search/soundcloud?q=hello').set(authHeader);
         expect(res.statusCode).toBe(200);
-        expect(res.body.items).toEqual([expect.objectContaining({ id: '11', source: 'soundcloud', title: 'A', duration: 1 })]);
+        expect(res.body.items).toEqual([expect.objectContaining({ id: '11', source: 'soundcloud', title: 'A', durationSec: 1 })]);
         expect(res.body.nextCursor).toBe('https://api.soundcloud.com/tracks?cursor=next');
 
         const searchUrl = new URL(fetchMock.mock.calls[1][0]);
@@ -174,9 +175,10 @@ describe('Search', () => {
     it('rejects a cursor that points off the API host', async () => {
         app.locals.db.get.mockResolvedValue({ access_token: 'user-tok', refresh_token: 'r', expires_at: Date.now() + 600000 });
         const res = await request(app)
-            .get(`/api/soundcloud/search?q=x&cursor=${encodeURIComponent('https://evil.example.com/tracks')}`)
+            .get(`/api/search/soundcloud?q=x&cursor=${encodeURIComponent('https://evil.example.com/tracks')}`)
             .set(authHeader);
         expect(res.statusCode).toBe(400);
+        expect(res.body.code).toBe('SOURCE_BAD_CURSOR');
         expect(fetchMock).not.toHaveBeenCalled();
     });
 
@@ -188,17 +190,17 @@ describe('Search', () => {
         const limited = jsonResponse(429, { errors: [{ meta: { rate_limit: { group: 'plays' }, reset_time: '2026/09/16 00:00:00 +0000' } }] });
         fetchMock.mockResolvedValue(limited);
 
-        const res = await request(app).get('/api/soundcloud/search?q=x').set(authHeader);
+        const res = await request(app).get('/api/search/soundcloud?q=x').set(authHeader);
         expect(res.statusCode).toBe(429);
-        expect(res.body.code).toBe('SOUNDCLOUD_RATE_LIMITED');
+        expect(res.body.code).toBe('SOURCE_RATE_LIMITED');
         expect(res.body.resetTime).toBe('2026/09/16 00:00:00 +0000');
     });
 });
 
-describe("Library (sourceToken('soundcloud') middleware)", () => {
+describe("Library (sourceToken middleware)", () => {
     it('returns 401 SOURCE_NOT_CONNECTED when the user has no stored connection', async () => {
         app.locals.db.get.mockResolvedValueOnce(undefined);
-        const res = await request(app).get('/api/soundcloud/playlists').set(authHeader);
+        const res = await request(app).get('/api/library/soundcloud/playlists').set(authHeader);
         expect(res.statusCode).toBe(401);
         expect(res.body.code).toBe('SOURCE_NOT_CONNECTED');
         expect(res.body.source).toBe('soundcloud');
@@ -206,7 +208,7 @@ describe("Library (sourceToken('soundcloud') middleware)", () => {
 
     it('returns 401 SOURCE_TOKEN_EXPIRED when expired and there is no refresh token', async () => {
         app.locals.db.get.mockResolvedValueOnce({ access_token: 'old', refresh_token: null, expires_at: Date.now() - 1000 });
-        const res = await request(app).get('/api/soundcloud/playlists').set(authHeader);
+        const res = await request(app).get('/api/library/soundcloud/playlists').set(authHeader);
         expect(res.statusCode).toBe(401);
         expect(res.body.code).toBe('SOURCE_TOKEN_EXPIRED');
         expect(res.body.source).toBe('soundcloud');
@@ -216,10 +218,10 @@ describe("Library (sourceToken('soundcloud') middleware)", () => {
         app.locals.db.get.mockResolvedValueOnce({ access_token: 'user-tok', refresh_token: 'r', expires_at: Date.now() + 600000 });
         fetchMock.mockResolvedValueOnce(jsonResponse(200, { collection: [{ urn: 'soundcloud:playlists:5', title: 'Mix', track_count: 3 }] }));
 
-        const res = await request(app).get('/api/soundcloud/playlists').set(authHeader);
+        const res = await request(app).get('/api/library/soundcloud/playlists').set(authHeader);
         expect(res.statusCode).toBe(200);
-        expect(res.body[0]).toMatchObject({ id: 'liked', kind: 'liked' });
-        expect(res.body[1]).toMatchObject({ id: '5', title: 'Mix', itemCount: 3 });
+        expect(res.body.items[0]).toMatchObject({ id: 'liked', kind: 'liked' });
+        expect(res.body.items[1]).toMatchObject({ id: '5', name: 'Mix', itemCount: 3 });
 
         const url = new URL(fetchMock.mock.calls[0][0]);
         expect(url.pathname).toBe('/me/playlists');
@@ -231,14 +233,16 @@ describe("Library (sourceToken('soundcloud') middleware)", () => {
         app.locals.db.get.mockResolvedValue({ access_token: 'user-tok', refresh_token: 'r', expires_at: Date.now() + 600000 });
         fetchMock.mockResolvedValue(jsonResponse(200, { collection: [] }));
 
-        await request(app).get('/api/soundcloud/playlists/liked/tracks').set(authHeader);
+        await request(app).get('/api/library/soundcloud/playlists/liked/tracks').set(authHeader);
         expect(new URL(fetchMock.mock.calls[0][0]).pathname).toBe('/me/likes/tracks');
 
-        await request(app).get('/api/soundcloud/playlists/77/tracks').set(authHeader);
+        await request(app).get('/api/library/soundcloud/playlists/77/tracks').set(authHeader);
         expect(new URL(fetchMock.mock.calls[1][0]).pathname).toBe('/playlists/soundcloud:playlists:77/tracks');
 
-        const bad = await request(app).get('/api/soundcloud/playlists/not-an-id/tracks').set(authHeader);
-        expect(bad.statusCode).toBe(400);
+        const bad = await request(app).get('/api/library/soundcloud/playlists/not-an-id/tracks').set(authHeader);
+        expect(bad.statusCode).toBe(404);
+        expect(bad.body.code).toBe('SOURCE_NOT_FOUND');
+        expect(fetchMock).toHaveBeenCalledTimes(2); // a malformed id never reaches SoundCloud
     });
 });
 
@@ -302,23 +306,21 @@ describe('History accepts a source', () => {
 describe('yt-dlp fallback (no credentials or API trouble)', () => {
     const flatLine = (id, title, duration = 200) => JSON.stringify({ id, title, uploader: 'u', duration, webpage_url: `https://soundcloud.com/u/${id}`, thumbnails: [] });
 
-    it('GET /api/soundcloud/status reports the yt-dlp provider and no connect when unconfigured', async () => {
+    it('GET /api/sources offers no connect when unconfigured, and does when configured', async () => {
+        app.locals.db.all.mockResolvedValue([]);
+        const connect = async () => (await request(app).get('/api/sources').set(authHeader)).body.sources.find((s) => s.name === 'soundcloud').connect;
+        expect((await connect()).available).toBe(true);
+        expect(soundcloud.activeProvider()).toBe('api');
         delete process.env.SOUNDCLOUD_CLIENT_ID;
-        const res = await request(app).get('/api/soundcloud/status').set(authHeader);
-        expect(res.statusCode).toBe(200);
-        expect(res.body).toMatchObject({ provider: 'ytdlp', apiConfigured: false, connectAvailable: false, searchAvailable: true, libraryAvailable: false });
-    });
-
-    it('GET /api/soundcloud/status reports the API provider when configured', async () => {
-        const res = await request(app).get('/api/soundcloud/status').set(authHeader);
-        expect(res.body).toMatchObject({ provider: 'api', connectAvailable: true });
+        expect((await connect()).available).toBe(false);
+        expect(soundcloud.activeProvider()).toBe('ytdlp');
     });
 
     it('searches through yt-dlp when no credentials are configured, without touching the token endpoint', async () => {
         delete process.env.SOUNDCLOUD_CLIENT_ID;
         ytdlpExec.mockResolvedValueOnce([flatLine('1', 'One'), flatLine('2', 'Two', 30)].join('\n'));
 
-        const res = await request(app).get('/api/soundcloud/search?q=hello').set(authHeader);
+        const res = await request(app).get('/api/search/soundcloud?q=hello').set(authHeader);
 
         expect(res.statusCode).toBe(200);
         expect(res.body.provider).toBe('ytdlp');
@@ -334,7 +336,7 @@ describe('yt-dlp fallback (no credentials or API trouble)', () => {
         fetchMock.mockResolvedValue(jsonResponse(429, { errors: [{ meta: { reset_time: 'later' } }] }));
         ytdlpExec.mockResolvedValueOnce(flatLine('7', 'Seven'));
 
-        const res = await request(app).get('/api/soundcloud/search?q=x').set(authHeader);
+        const res = await request(app).get('/api/search/soundcloud?q=x').set(authHeader);
 
         expect(res.statusCode).toBe(200);
         expect(res.body.provider).toBe('ytdlp');
@@ -346,7 +348,7 @@ describe('yt-dlp fallback (no credentials or API trouble)', () => {
         app.locals.db.get.mockResolvedValue({ access_token: 'user-tok', refresh_token: 'r', expires_at: Date.now() + 600000 });
         fetchMock.mockResolvedValue(jsonResponse(429, {}));
 
-        const res = await request(app).get('/api/soundcloud/search?q=x').set(authHeader);
+        const res = await request(app).get('/api/search/soundcloud?q=x').set(authHeader);
 
         expect(res.statusCode).toBe(429);
         expect(ytdlpExec).not.toHaveBeenCalled();
@@ -356,7 +358,7 @@ describe('yt-dlp fallback (no credentials or API trouble)', () => {
         process.env.SOUNDCLOUD_PROVIDER = 'ytdlp';
         ytdlpExec.mockResolvedValueOnce(flatLine('3', 'Three'));
 
-        const res = await request(app).get('/api/soundcloud/search?q=x').set(authHeader);
+        const res = await request(app).get('/api/search/soundcloud?q=x').set(authHeader);
 
         expect(res.statusCode).toBe(200);
         expect(res.body.provider).toBe('ytdlp');
@@ -393,17 +395,16 @@ describe('yt-dlp fallback (no credentials or API trouble)', () => {
         err.code = 'YTDLP_FAILED';
         ytdlpExec.mockRejectedValueOnce(err);
 
-        const res = await request(app).get('/api/soundcloud/search?q=x').set(authHeader);
+        const res = await request(app).get('/api/search/soundcloud?q=x').set(authHeader);
 
         expect(res.statusCode).toBe(502);
-        expect(res.body.code).toBe('TRACK_UNAVAILABLE');
-        expect(res.body.reason).toBe('resolve_failed');
+        expect(res.body.code).toBe('SOURCE_UPSTREAM');
     });
 
     it('library routes stay API-only: unconfigured server returns 401 not-connected, never spawns yt-dlp', async () => {
         delete process.env.SOUNDCLOUD_CLIENT_ID;
         app.locals.db.get.mockResolvedValueOnce(undefined);
-        const res = await request(app).get('/api/soundcloud/playlists').set(authHeader);
+        const res = await request(app).get('/api/library/soundcloud/playlists').set(authHeader);
         expect(res.statusCode).toBe(401);
         expect(ytdlpExec).not.toHaveBeenCalled();
     });

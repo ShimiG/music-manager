@@ -193,16 +193,6 @@ describe('sourceToken: per-source not-connected and expired codes', () => {
         expect(res.statusCode).toBe(404);
         expect(res.body.code).toBe('SOURCE_UNKNOWN');
     });
-
-    it('the legacy /search alias emits the unified SOURCE_* code with its source', async () => {
-        app.locals.db.get.mockResolvedValueOnce(undefined);
-        const res = await request(app).get('/search?q=x').set(auth);
-        expect(res.statusCode).toBe(401);
-        // Stage 3 unified every route on SOURCE_* codes (the client no longer
-        // reads the old GOOGLE_* ones), so the alias answers like the rest.
-        expect(res.body.code).toBe('SOURCE_NOT_CONNECTED');
-        expect(res.body.source).toBe('youtube');
-    });
 });
 
 // --- YouTube library ---------------------------------------------------------------

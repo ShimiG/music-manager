@@ -12,7 +12,6 @@ const requireMediaToken = require('./middleware/requireMediaToken');
 const { issueMediaToken } = require('./services/mediaToken');
 
 const authController = require('./controllers/authController');
-const searchController = require('./controllers/searchController');
 const playlistController = require('./controllers/playlistController');
 const historyController = require('./controllers/historyController');
 const streamingController = require('./controllers/streamingController');
@@ -206,25 +205,11 @@ app.get('/api/settings/services', requireAuth, settingsController.listServices);
 app.put('/api/settings/services/:source', requireAuth, settingsLimiter, settingsController.requireOwner, settingsController.saveService);
 app.delete('/api/settings/services/:source', requireAuth, settingsLimiter, settingsController.requireOwner, settingsController.clearService);
 
-// --- Legacy YouTube-only routes. Kept as thin aliases for one release; the
-// generic /api/library and /api/search routes below replace them. Same
-// unified SOURCE_* error codes as everything else (Stage 3). ---
-app.get('/search', requireAuth, sourceToken('youtube'), searchController.searchTracks);
-app.get('/playlists', requireAuth, sourceToken('youtube'), playlistController.getUserPlaylists);
-app.get('/playlists/:id/tracks', requireAuth, sourceToken('youtube'), playlistController.getPlaylistTracks);
-
 // --- SoundCloud OAuth 2.1 (PKCE). Same shape as Google: the URL endpoint needs
 // our login; the callback is a bare browser redirect identified by `state`. ---
 app.get('/auth/soundcloud/url', requireAuth, requireExistingUser, soundcloudController.getAuthUrl);
 app.get('/auth/soundcloud/callback', soundcloudController.callback);
 app.delete('/api/user/connections/soundcloud', requireAuth, soundcloudController.disconnect);
-
-// --- SoundCloud-backed endpoints. Search works with the app token alone;
-// the library needs the user's own token (refreshed server-side). ---
-app.get('/api/soundcloud/status', requireAuth, soundcloudController.getStatus);
-app.get('/api/soundcloud/search', requireAuth, soundcloudController.searchTracks);
-app.get('/api/soundcloud/playlists', requireAuth, sourceToken('soundcloud'), soundcloudController.getPlaylists);
-app.get('/api/soundcloud/playlists/:id/tracks', requireAuth, sourceToken('soundcloud'), soundcloudController.getPlaylistTracks);
 
 // --- Generic library API: one shape for every source (see providers/). The
 // :source segment picks the provider; sourceToken attaches the user's stored
@@ -237,7 +222,7 @@ app.post('/api/library/:source/liked', requireAuth, sourceToken(), libraryContro
 app.delete('/api/library/:source/liked/:id', requireAuth, sourceToken(), libraryController.unlikeTrack);
 // Search runs the token lookup in optional mode: some sources (SoundCloud) can
 // search public content without the user's own token.
-app.get('/api/search/:source', requireAuth, sourceToken(null, { optional: true }), libraryController.search);
+app.get('/api/search/:source', requireAuth, sourceToken({ optional: true }), libraryController.search);
 
 // --- Local files (issue #24): the folders a user plays music from. Adding a
 // folder starts a background scan; tracks then appear under source=local in

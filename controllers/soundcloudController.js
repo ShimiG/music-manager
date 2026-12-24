@@ -1,9 +1,9 @@
-// SoundCloud endpoints: connect flow (OAuth 2.1 + PKCE), search, library
-// (playlists + likes), stream resolution and duration.
+// SoundCloud endpoints: connect flow (OAuth 2.1 + PKCE), stream resolution and
+// duration. Search and the library are in providers/soundcloud.js, behind the
+// generic /api/search and /api/library routes.
 //
-// Search and streaming use the app-level client_credentials token because
-// public content does not need a user session; /me/* endpoints go through
-// middleware/sourceToken.js and use the user's own token.
+// Streaming uses the app-level client_credentials token because public content
+// does not need a user session.
 const { sendSourceError } = require('../services/errors');
 const { parseReturnTarget, finishOAuth, clientOrigin } = require('../services/oauthReturn');
 const cloudSoundcloud = require('../services/cloud/soundcloud');
@@ -13,12 +13,6 @@ const tokens = require('./soundcloud/tokens');
 const ytdlp = require('./soundcloud/ytdlp');
 const { parseSeek, serveFromCache, streamTranscoded, qualityCacheKey } = require('./transcode');
 
-
-const SEARCH_LIMIT = 30;
-const LIBRARY_PAGE_LIMIT = 50;
-const LIBRARY_MAX_PAGES = 4; // up to 200 items per library call
-const LIKED_PLAYLIST_ID = 'liked';
-
 // Lengths are remembered there, across restarts, so repeated plays do not
 // fetch metadata (or start yt-dlp) again.
 const trackLengths = require('../services/trackLengths');
@@ -26,7 +20,7 @@ const playReport = require('../services/playReport');
 
 // --- Provider selection (shared with providers/soundcloud.js) -----------------
 // See controllers/soundcloud/fallback.js for how api / ytdlp / auto is chosen.
-const { providerMode, activeProvider, apiAvailable, withFallback } = require('./soundcloud/fallback');
+const { withFallback } = require('./soundcloud/fallback');
 
 function sendYtdlpError(res, err, fallbackMessage) {
     console.error(`SoundCloud (yt-dlp): ${fallbackMessage}:`, err.message);
@@ -36,21 +30,6 @@ function sendYtdlpError(res, err, fallbackMessage) {
     }
     return sendSourceError(res, 'TRACK_UNAVAILABLE', 'soundcloud', { reason: 'resolve_failed' });
 }
-
-// Tells the client which SoundCloud features exist on this server.
-const getStatus = (req, res) => {
-    res.json({
-        provider: activeProvider(),
-        mode: providerMode(),
-        // With credentials on this computer, or through the cloud service.
-        apiConfigured: apiAvailable(),
-        viaCloud: cloudSoundcloud.available(),
-        // Connecting an account (and thus the library) needs the official API.
-        connectAvailable: apiAvailable(),
-        searchAvailable: true,
-        libraryAvailable: apiAvailable()
-    });
-};
 
 // --- Pending PKCE flows -------------------------------------------------------
 // The code_verifier must never travel through the browser (that is the whole
@@ -85,9 +64,6 @@ function sendSoundCloudError(res, err, fallbackMessage) {
         }
         if (err.status === 403 || err.status === 404) {
             return res.status(404).json({ error: 'Track or playlist not available on SoundCloud.', code: 'SOUNDCLOUD_NOT_FOUND' });
-        }
-        if (err.status === 400 && err.code === 'BAD_CURSOR') {
-            return res.status(400).json({ error: 'Invalid cursor' });
         }
     }
     console.error(`SoundCloud: ${fallbackMessage}:`, err.message);
@@ -212,108 +188,6 @@ const disconnect = async (req, res, next) => {
     }
 };
 
-// --- Search -------------------------------------------------------------------
-
-// Uses the user's token when they have connected (so `user_favorite` and
-// private content are correct) and falls back to the app token otherwise.
-async function tokenForPublicRead(db, userId) {
-    if (userId) {
-        try {
-            return await tokens.getUserToken(db, userId);
-        } catch (err) {
-            if (!(err instanceof client.SoundCloudError) || err.status !== 401) throw err;
-        }
-    }
-    return tokens.getAppToken(db);
-}
-
-const searchTracks = async (req, res) => {
-    const query = req.query.q;
-    const cursor = req.query.cursor;
-
-    if (typeof query !== 'string' || query.trim().length === 0 || query.length > 200) {
-        return res.status(400).json({ error: 'A search query (q) of 1-200 characters is required' });
-    }
-    if (cursor !== undefined && (typeof cursor !== 'string' || cursor.length > 2000)) {
-        return res.status(400).json({ error: 'Invalid cursor' });
-    }
-
-    const viaApi = async () => {
-        const token = await tokenForPublicRead(req.app.locals.db, req.userId);
-        const { items, nextHref } = await client.fetchCollection(cursor || '/tracks', {
-            token,
-            query: cursor ? {} : { q: query.trim(), access: 'playable,preview', limit: SEARCH_LIMIT },
-            maxPages: 1
-        });
-        return { items: items.map(client.normalizeTrack).filter(t => t.id), nextCursor: nextHref, provider: 'api' };
-    };
-
-    // yt-dlp has no cursor: a "next page" request gets an empty page.
-    const viaYtdlp = async () => {
-        if (cursor) return { items: [], nextCursor: null, provider: 'ytdlp' };
-        const items = await ytdlp.search(query.trim(), SEARCH_LIMIT);
-        return { items, nextCursor: null, provider: 'ytdlp' };
-    };
-
-    let usedYtdlp = false;
-    try {
-        const result = await withFallback('search', viaApi, () => { usedYtdlp = true; return viaYtdlp(); });
-        res.json(result);
-    } catch (err) {
-        if (usedYtdlp) return sendYtdlpError(res, err, 'Search provider request failed');
-        sendSoundCloudError(res, err, 'Search provider request failed');
-    }
-};
-
-// --- Library (requires sourceToken('soundcloud') -> req.sourceToken) ------
-
-const getPlaylists = async (req, res) => {
-    try {
-        const { items } = await client.fetchCollection('/me/playlists', {
-            token: req.sourceToken,
-            query: { show_tracks: false, limit: LIBRARY_PAGE_LIMIT },
-            maxPages: LIBRARY_MAX_PAGES
-        });
-
-        const liked = {
-            id: LIKED_PLAYLIST_ID,
-            source: client.SOURCE_NAME,
-            kind: 'liked',
-            title: 'Liked Tracks',
-            name: 'Liked Tracks',
-            thumbnail: null,
-            itemCount: null,
-            readOnly: true
-        };
-
-        res.json([liked, ...items.map(client.normalizePlaylist).filter(p => p.id)]);
-    } catch (err) {
-        sendSoundCloudError(res, err, 'Failed to fetch SoundCloud playlists');
-    }
-};
-
-const getPlaylistTracks = async (req, res) => {
-    const { id } = req.params;
-    if (id !== LIKED_PLAYLIST_ID && !client.isValidId(id)) {
-        return res.status(400).json({ error: 'Invalid playlist id' });
-    }
-
-    const path = id === LIKED_PLAYLIST_ID
-        ? '/me/likes/tracks'
-        : `/playlists/${client.toPlaylistUrn(id)}/tracks`;
-
-    try {
-        const { items } = await client.fetchCollection(path, {
-            token: req.sourceToken,
-            query: { access: 'playable,preview,blocked', limit: LIBRARY_PAGE_LIMIT },
-            maxPages: LIBRARY_MAX_PAGES
-        });
-        res.json(items.map(client.normalizeTrack).filter(t => t.id));
-    } catch (err) {
-        sendSoundCloudError(res, err, 'Failed to fetch SoundCloud tracks');
-    }
-};
-
 // --- Playback (public route, no Bearer: the <audio> element cannot send one) ---
 
 const streamTrack = async (req, res) => {
@@ -419,14 +293,9 @@ const getDuration = async (req, res) => {
 };
 
 module.exports = {
-    getStatus,
-    activeProvider,
     getAuthUrl,
     callback,
     disconnect,
-    searchTracks,
-    getPlaylists,
-    getPlaylistTracks,
     streamTrack,
     getDuration,
     _pendingFlows: pendingFlows
