@@ -1,0 +1,178 @@
+{
+  "run": {
+    "agent": "exploiter",
+    "date": "2026-12-24",
+    "target": "http://localhost:3999",
+    "labels": [
+      "security"
+    ],
+    "report_url": "reports/security/2026-12-24.md"
+  },
+  "findings": [
+    {
+      "id": "play-report-anon-entries-cross-user-leak",
+      "title": "Rejected/anonymous play-report entries are visible to every authenticated account, leaking other users' track ids",
+      "severity": "low",
+      "status": "confirmed",
+      "category": "info-disclosure",
+      "location": "services/playReport.js:126-135 (rejected), :170-181 (recent); app.js:98-109 (GET /api/system/plays)",
+      "description": "GET /api/system/plays filters entries to the caller's own userId OR entries whose userId is null (`e.userId === null || e.userId === userId`). But playReport.rejected() -- the handler for every media request turned away by requireMediaToken or the media rate limiter -- always stores its entry with userId:null. So whenever any user's player makes a /stream or /duration request that is rejected (expired/missing media token, or rate-limited), the entry (including the track id in `videoId`) is recorded with no owner and becomes readable by EVERY authenticated account, not just the user who played it. A non-owner account can therefore enumerate the source+id of tracks other accounts recently tried to play.",
+      "evidence": "As exploiter_alice, GET /stream?source=youtube&videoId=AliceTrk001&t=<expired media token> -> 401 MEDIA_TOKEN_REQUIRED (entry recorded, userId:null). Then as exploiter_bob (a different, non-owner account), GET /api/system/plays returned 200 with {\"plays\":[{\"source\":\"youtube\",\"id\":\"AliceTrk001\", ... \"reason\":\"the media token in the address was missing...\"}]}. Also reproducible unauthenticated-to-authenticated: an anonymous /stream?source=deezer&videoId=FakeEntry99 (rejected) created an entry that exploiter_bob could then read and even annotate via POST /api/system/plays/player-error. Impact is limited to track identifiers of rejected plays on a multi-account installation; no token or secret leaks.",
+      "suggested_fix": "In services/playReport.js recent() (lines ~170-181), stop treating null-owned entries as world-visible: change the per-account filter from `(userId === null || e.userId === null || e.userId === userId)` to `(userId === null || e.userId === userId)`, so a specific-user query returns only that user's own entries while the installation owner (called with userId=null from app.js:98-109) still sees everything -- including the anonymous/rejected ones. Optionally, also stamp rejected() entries with the caller when it is known: in middleware/requireMediaToken.js the token may be present-but-expired, so decode it unverified (jwt.decode) and, when it yields an integer userId, pass that into playReport.rejected() so the owner's view attributes the play and no entry is left world-readable. Verify with a test: user A triggers a rejected /stream, then user B's GET /api/system/plays must not contain A's track id, while A's own and the owner's views still do. Risk: minimal -- the only behaviour lost is that a non-owner no longer sees truly anonymous rejected plays, which is the intended outcome."
+    },
+    {
+      "id": "cloud-url-no-ssrf-guard",
+      "title": "Owner-settable cloud sync URL (PUT /api/cloud/url) private-network/metadata-address guard",
+      "severity": "medium",
+      "status": "attempted-failed",
+      "category": "ssrf",
+      "location": "services/cloud/client.js:21-38,89-123 (netGuard integration); services/netGuard.js; controllers/cloudController.js (saveUrl)",
+      "description": "Re-verified: the SSRF gap reported on 2026-11-16 is now closed. services/cloud/client.js imports services/netGuard.js and (a) rejects URLs that name a private host in text (normalizeUrl / request via namesPrivateHost) and (b) pins the socket's dns.lookup to guardedLookup, which refuses any name that resolves to a non-public address, on the exact address the socket connects to (no DNS-rebinding window). CLOUD_ALLOW_LOCAL=1 (dev only) lifts the check for localhost.",
+      "evidence": "As the owner account: PUT /api/cloud/url with https://127.0.0.1:3999, https://169.254.169.254, https://[::ffff:127.0.0.1], https://2130706433 (decimal 127.0.0.1) all returned 400 CLOUD_BAD_URL 'That address is on this computer or a private network...' BEFORE any outbound request. http:// was rejected ('must start with https://'), a URL with a path was rejected, and a public hostname that fails to resolve returned 502 CLOUD_UNREACHABLE. A non-owner (exploiter_bob) got 403 SETTINGS_OWNER_ONLY. The 169.254.169.254 probe stays local (refused before any socket), so it was safe to run this run.",
+      "suggested_fix": ""
+    },
+    {
+      "id": "health-endpoint-any-authenticated-user",
+      "title": "GET /api/health binary/Node version detail restricted to the installation owner",
+      "severity": "low",
+      "status": "attempted-failed",
+      "category": "info-disclosure",
+      "location": "app.js:98-109; services/health.js:80-96 (getHealth detailed flag, withoutVersion)",
+      "description": "Re-verified: the 2026-11-16 gap is closed. getHealth() now takes a `detailed` flag set from isOwner(db, userId); only the owner receives exact yt-dlp/ffmpeg/Node versions. Every account still learns whether each binary is present (availability booleans) and cache usage, which is needed by the 'nothing plays' UI.",
+      "evidence": "GET /api/health as exploiter_alice (owner) returned node:'v22.24.0' and ffmpeg.version:'7.0.2-static'. The same call as exploiter_bob (non-owner) returned 200 but with node:null and every binaries.*.version:null. system/log and settings routes remained 403 SETTINGS_OWNER_ONLY for the non-owner.",
+      "suggested_fix": ""
+    },
+    {
+      "id": "generic-error-handler-masks-status-codes",
+      "title": "Central error handler forwards client-error status codes (400/413) instead of a flat 500",
+      "severity": "info",
+      "status": "attempted-failed",
+      "category": "other",
+      "location": "app.js:230-244 (central error handler)",
+      "description": "Re-verified: the monitoring nit reported on 2026-11-16 is addressed. The handler now checks err.expose === true with a 4xx status and returns that status with a fixed, non-leaking message, otherwise a generic 500. No stack trace or internal path reaches the client in either case.",
+      "evidence": "POST /history with a malformed JSON body -> 400 {\"error\":\"Malformed request.\"}. POST /api/cloud/login with a ~2 MB body (over the 1 MB express.json limit) -> 413 {\"error\":\"Request body too large.\"}. Neither response contained internal detail.",
+      "suggested_fix": ""
+    },
+    {
+      "id": "jwt-verify-no-algorithm-pin",
+      "title": "JWT verification algorithm/expiry/purpose pinning",
+      "severity": "low",
+      "status": "attempted-failed",
+      "category": "authentication",
+      "location": "middleware/requireAuth.js:17-32; services/mediaToken.js:30-41; middleware/requireMediaToken.js",
+      "description": "Re-verified fixed. requireAuth pins algorithms:['HS256'], requires a numeric exp, requires purpose==='session', and requires an integer positive userId. Media tokens are verified separately with purpose==='media'. Cross-purpose and forged tokens are rejected.",
+      "evidence": "Against /history: no token, alg=none forged token, HS256 token signed with the wrong secret, expired token, token with no exp, token with no purpose, token with string userId, HS512 token signed with the real secret, and an oauth-state-purpose token were ALL rejected 401. A media token used as a session, and a session token used in place of a media token on /duration, were both rejected. x-user-id header spoofing had no effect (no token still 401).",
+      "suggested_fix": ""
+    },
+    {
+      "id": "media-endpoints-unauthenticated-transcode-dos",
+      "title": "/stream and /duration media-token requirement",
+      "severity": "medium",
+      "status": "attempted-failed",
+      "category": "dos",
+      "location": "app.js:210-217; middleware/requireMediaToken.js; services/mediaToken.js",
+      "description": "Re-verified fixed (previously confirmed unauthenticated transcode DoS). /stream and /duration require a short-lived, purpose-pinned media token in `t`, minted only via Bearer-authenticated GET /api/media/token. requireMediaToken runs before any input validation or yt-dlp/ffmpeg work, so a tokenless request costs nothing.",
+      "evidence": "GET /stream and /duration with no `t` -> 401 MEDIA_TOKEN_REQUIRED. A session JWT passed as `t` -> 401. The media rate limiter (60/min) tripped at the threshold (40x 502 from the missing yt-dlp binary, then 25x 429) and the auth limiter (20 per 15 min) tripped on /api/cloud/login.",
+      "suggested_fix": ""
+    },
+    {
+      "id": "idor-playlists-history-attempted",
+      "title": "IDOR / cross-user access on custom playlists, history and local folders",
+      "severity": "info",
+      "status": "attempted-failed",
+      "category": "authorization",
+      "location": "controllers/playlistController.js (assertPlaylistOwnership); controllers/historyController.js; controllers/localController.js",
+      "description": "Cross-user read/write attempts on another account's custom playlist, history and local folders were all blocked. Each account's history, playlist list and plays are scoped to its own userId.",
+      "evidence": "exploiter_bob GET and POST on exploiter_alice's playlist id 1 -> 404 'Playlist not found' (ownership hidden as not-found). bob's /history stayed [] after alice wrote a history row. bob DELETE /api/local/folders/1 -> 404 LOCAL_NOT_FOUND. A `?userId=1` query param on /history and /api/system/plays did not widen bob's view to alice's rows.",
+      "suggested_fix": ""
+    },
+    {
+      "id": "stream-path-traversal-attempted",
+      "title": "Path traversal and argument/command injection attempts against media and local-folder paths",
+      "severity": "info",
+      "status": "attempted-failed",
+      "category": "path-traversal",
+      "location": "controllers/streamingController.js; controllers/transcode.js (isValidCacheKey/cachePathFor); services/localLibrary.js (allowedRoots/isInsideRoot); controllers/matchController.js",
+      "description": "videoId, source, seek and cache-key inputs are validated against strict allowlists before any path resolution or process spawn; local folder roots are confined. All injection/traversal payloads were rejected with 400/403.",
+      "evidence": "videoId values ../../../../etc/passwd (url-encoded and raw), ;id;, $(id), --exec=id, -o/tmp/pwn, a newline-embedded id, /etc/passwd (source=local), and a soundcloud URL were all rejected 400 'Invalid videoId'. seek=1;id and seek=1e308 -> 400 'Invalid seek parameter'. Duplicate source/videoId query params -> 400. POST /api/local/folders for /etc, /, ~/../../../../etc and the data dir -> 403 LOCAL_NOT_ALLOWED. lyrics id=../../../../etc/passwd -> 200 not_found (no file leaked). match id with a quote -> 400 MATCH_BAD_REQUEST.",
+      "suggested_fix": ""
+    },
+    {
+      "id": "sql-injection-attempted",
+      "title": "SQL injection attempts on database-backed endpoints",
+      "severity": "info",
+      "status": "attempted-failed",
+      "category": "injection",
+      "location": "controllers/playlistController.js; controllers/historyController.js; controllers/libraryController.js; controllers/matchController.js",
+      "description": "All DB access uses parameterized placeholders; injection-style payloads are stored and read back as literal strings with no effect on the schema or on row scoping.",
+      "evidence": "A playlist named x'); DROP TABLE users;-- was created as a literal name (201) and alice's account still worked afterward. A history trackId a' OR '1'='1 with a DROP-TABLE title was stored and read back verbatim; the history table survived. /api/search/local?q=' OR 1=1-- returned an empty result set, not all rows. A quote in the :source path segment -> 404 SOURCE_UNKNOWN before any query.",
+      "suggested_fix": ""
+    },
+    {
+      "id": "reflected-xss-search-query-attempted",
+      "title": "Reflected XSS / stored script attempts via search query and player-error text",
+      "severity": "info",
+      "status": "attempted-failed",
+      "category": "info-disclosure",
+      "location": "controllers/libraryController.js (search); app.js (helmet CSP, JSON content type); services/playReport.js (playerSaid)",
+      "description": "User-controlled strings are only ever returned inside application/json responses with nosniff and a strict CSP; no HTML sink reflects them. A script payload stored in a play-report entry is returned as a JSON string value, not executed.",
+      "evidence": "GET /api/search/local?q=<script>alert(1)</script> -> 200 application/json; charset=utf-8 with X-Content-Type-Options: nosniff and a strict Content-Security-Policy; no HTML. A <script>/<img onerror> payload POSTed to /api/system/plays/player-error came back only as a JSON string field. The JSON 404 handler reflected nothing executable for a <script> path.",
+      "suggested_fix": ""
+    },
+    {
+      "id": "cors-origin-restriction-info",
+      "title": "CORS, security headers and rate limiting behave correctly",
+      "severity": "info",
+      "status": "info",
+      "category": "other",
+      "location": "app.js:32-120 (helmet, cors, rate limiters)",
+      "description": "An unlisted Origin is refused with 403 and no Access-Control-Allow-Origin; an allowlisted origin gets the header back. helmet sets CSP, nosniff and X-Frame-Options. The baseline, auth, media, artwork and cloud rate limiters all enforce their caps.",
+      "evidence": "Origin https://evil.example and Origin: null -> 403 'Origin not allowed'. Origin http://localhost:5173 -> 200 with Access-Control-Allow-Origin echoed. /duration tripped 429 at the 60/min media cap; /api/cloud/login tripped 429 at the 20 per 15 min auth cap and rotating X-Forwarded-For did not bypass it (trust proxy is off locally); /api/artwork/colors tripped 429 at 60/min.",
+      "suggested_fix": ""
+    },
+    {
+      "id": "prototype-pollution-body-attempted",
+      "title": "JSON body prototype-pollution attempt has no effect",
+      "severity": "info",
+      "status": "attempted-failed",
+      "category": "other",
+      "location": "app.js:81 (express.json); controllers using req.body destructuring",
+      "description": "A body carrying a __proto__ payload is parsed by express/qs without polluting Object.prototype; controllers read only named fields by destructuring, so the extra key is ignored.",
+      "evidence": "POST /api/custom-playlists {\"__proto__\":{\"isAdmin\":true},\"name\":\"pp\"} -> 201 (playlist 'pp' created). A subsequent owner-only call as the same non-owner account still returned 403 SETTINGS_OWNER_ONLY, i.e. no privilege was gained.",
+      "suggested_fix": ""
+    },
+    {
+      "id": "artwork-cover-url-ssrf-attempted",
+      "title": "SSRF attempts via artwork cover URLs and library/search cursors",
+      "severity": "info",
+      "status": "attempted-failed",
+      "category": "ssrf",
+      "location": "services/artworkColors.js (netGuard guardedLookup); services/netGuard.js; providers/* cursor handling",
+      "description": "The server-side artwork fetch refuses non-https URLs and private/loopback/metadata addresses, checked on the connecting socket address. Pagination cursors are resolved against the fixed provider origin.",
+      "evidence": "GET /api/artwork/colors returned {\"status\":\"none\"} (no fetch) for https://127.0.0.1, https://169.254.169.254, https://[::1], https://localhost, https://[::ffff:7f00:1] and https://0x7f000001, and 400 'Only plain https image URLs are accepted.' for http://, a credentials-in-URL, and file://. A SoundCloud cursor pointing at 169.254.169.254 did not cause a fetch to that address.",
+      "suggested_fix": ""
+    },
+    {
+      "id": "oauth-callback-state-validation-attempted",
+      "title": "OAuth callback state/code validation",
+      "severity": "info",
+      "status": "attempted-failed",
+      "category": "authentication",
+      "location": "controllers/authController.js (googleCallback); controllers/soundcloudController.js (callback)",
+      "description": "Both OAuth callbacks reject a missing or forged state before any call to the provider, and no open-redirect parameter is honoured.",
+      "evidence": "/auth/google/callback with no state -> 400 'Missing state'; with a wrong-secret state, a session token as state, and (soundcloud) a media token as state -> 400 'Invalid or expired state'. /auth/google/url?redirect=... and ?returnTo=... were ignored (503 SOURCE_NOT_CONFIGURED, no redirect emitted).",
+      "suggested_fix": ""
+    },
+    {
+      "id": "prod-dependency-vulns",
+      "title": "Dependency audit: production trees effectively clean; dev/toolchain and cloud-worker dev deps carry high/critical advisories",
+      "severity": "low",
+      "status": "info",
+      "category": "dependency",
+      "location": "package.json / package-lock.json; client/package.json; cloud/package.json",
+      "description": "Root prod audit (--omit=dev) reports only 1 moderate: a semver ReDoS (GHSA-rfgr-cjwv-66j6) reachable transitively through jsonwebtoken, not exploitable with untrusted input in this app; a fix is available via npm overrides. client prod audit is 0. Dev toolchains carry higher advisories but are not shipped to users: client dev has a critical Vite dev-server RCE (GHSA-p4f5-76q4-ffq7, only when the Vite dev server is network-exposed), plus cross-spawn/minimatch/semver; cloud/ dev has high wrangler/miniflare/ws advisories (ws pong-flood DoS) and one low prod hono advisory (GHSA-fchq-xxfc-3c5m, AWS Lambda adapter path confusion -- not used; the worker runs on Cloudflare).",
+      "evidence": "npm audit --omit=dev (root): {moderate:1} semver 7.0.0-7.8.5. npm audit --omit=dev (client): 0. npm audit (root, dev): 20 (1 critical cross-spawn, 1 high minimatch, 18 moderate jest toolchain). npm audit (client, dev): 4 (2 critical: vite, cross-spawn; 1 high minimatch; 1 moderate semver). npm audit (cloud): 5 (4 high: @cloudflare/vitest-plugin, miniflare, wrangler, ws; 1 low: hono). All have fixes available.",
+      "suggested_fix": "Production trees are effectively clean; keep them that way. Bump the transitive semver via the existing overrides block in package.json (add e.g. \"semver\": \">=7.8.6\") and run `npm audit --omit=dev` to confirm 0. Separately, refresh the dev/test toolchains (`npm audit fix` in root, client/ and cloud/, or bump vite, wrangler and the jest packages) so the critical/high dev advisories (Vite dev-server RCE, ws pong-flood DoS) are cleared; none ship to users, but they run in CI and on developer machines. Verify by re-running npm audit in all three trees."
+    }
+  ]
+}
