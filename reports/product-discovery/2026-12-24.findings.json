@@ -1,0 +1,293 @@
+{
+  "run": {
+    "agent": "product-discovery",
+    "date": "2026-12-24",
+    "labels": [
+      "enhancement"
+    ],
+    "report_url": "docs/product-discovery-2026-12-24.md"
+  },
+  "findings": [
+    {
+      "id": "stream-auto-resume",
+      "title": "Resume a stream that drops mid-track instead of halting the queue",
+      "priority": "high",
+      "category": "playback",
+      "description": "When the audio element fires ended more than 3 s before the known duration, reload the same track from the last position (up to two times), then skip to the next track with a toast. Record each resume in the play report.",
+      "rationale": "A network blip or yt-dlp hiccup ends the listening session today: MusicContext.jsx logs \"Stream dropped prematurely ... Halting queue\" and stops. The play report already records drops, so the fix can be measured.",
+      "size": "S",
+      "roadmap": true,
+      "scores": {
+        "user_impact": 4,
+        "feasibility": 4,
+        "alignment": 5,
+        "risk": 4,
+        "time_to_delivery": 5
+      },
+      "acceptance_criteria": [
+        "An ended event more than 3 s before the known duration reloads the same track at the last position",
+        "At most two resumes per track; on the third drop the player moves to the next track and shows a toast",
+        "Repeat-one still repeats only after a real end",
+        "Each resume is recorded in the play report with source and position",
+        "A unit test covers drop, resume, give-up and normal end"
+      ]
+    },
+    {
+      "id": "tray-controls",
+      "title": "Add playback controls and now-playing to the tray menu",
+      "priority": "high",
+      "category": "playback",
+      "description": "Extend the Tauri tray menu (src-tauri/src/main.rs build_tray) with a now-playing label, Play/Pause, Next and Previous, driven by a player-state event from the webview; the tooltip shows the current track.",
+      "rationale": "Closing the window hides it to the tray, but the tray only offers Show, Hide and Quit, so skipping a track means reopening the window. Pear Desktop ships a taskbar-mediacontrol plugin.",
+      "size": "S",
+      "roadmap": true,
+      "scores": {
+        "user_impact": 3,
+        "feasibility": 5,
+        "alignment": 4,
+        "risk": 5,
+        "time_to_delivery": 5
+      },
+      "acceptance_criteria": [
+        "The tray menu shows the current track title and artist, Play/Pause, Next and Previous",
+        "Menu actions work while the window is hidden",
+        "The Play/Pause label follows the real state within 1 s",
+        "Works on the macOS and Windows builds"
+      ]
+    },
+    {
+      "id": "playlist-export",
+      "title": "Export a playlist to M3U8, JSPF or CSV",
+      "priority": "high",
+      "category": "library",
+      "description": "An Export action on custom, local-folder and service playlists that writes M3U8 (local paths for local tracks, source URLs otherwise), JSPF or CSV (title, artist, album, duration, source, URL). Desktop uses a save dialog; the web build downloads a file.",
+      "rationale": "Playlists built in the app cannot be backed up or taken to another player. Nuclear lists playlist import and export. Pairs with the open playlist import idea (F12) from the 2026-09-07 report.",
+      "size": "S",
+      "roadmap": true,
+      "scores": {
+        "user_impact": 3,
+        "feasibility": 5,
+        "alignment": 4,
+        "risk": 5,
+        "time_to_delivery": 5
+      },
+      "acceptance_criteria": [
+        "Export is available on custom, local-folder and service playlists",
+        "M3U8, JSPF and CSV files open in VLC, ListenBrainz import and a spreadsheet respectively",
+        "Local tracks use absolute paths in M3U8; other tracks use their source URL",
+        "Titles with commas, quotes and non-Latin characters round-trip in CSV (test)",
+        "A 500-track playlist exports in under 2 s"
+      ]
+    },
+    {
+      "id": "listening-stats",
+      "title": "Log plays and show listening stats",
+      "priority": "high",
+      "category": "library",
+      "description": "Add a plays table (user, track, played_at, seconds_played, source) written after 30 s or half the track, synced like history, and a Stats view with top tracks, artists and sources for 4 weeks, 6 months and all time, plus total listening time.",
+      "rationale": "History is deduplicated and capped at 50 rows per user (historyController.js), so the app cannot tell what a user plays most. Navidrome keeps playcount and lastplayed per track; ListenBrainz offers Year in Music. Unblocks auto playlists and better radio seeds.",
+      "size": "M",
+      "roadmap": true,
+      "scores": {
+        "user_impact": 4,
+        "feasibility": 4,
+        "alignment": 4,
+        "risk": 5,
+        "time_to_delivery": 4
+      },
+      "acceptance_criteria": [
+        "A play is logged once after 30 s or half the track, whichever comes first",
+        "The plays table syncs to the cloud like history",
+        "The Stats view shows top tracks, artists and sources for 4 weeks, 6 months and all time, plus total time",
+        "Existing history behaviour is unchanged",
+        "The Stats view loads in under 300 ms with 50,000 plays (test fixture)"
+      ]
+    },
+    {
+      "id": "auto-playlists",
+      "title": "Add auto playlists: Most played, Recently added, Not played lately",
+      "priority": "high",
+      "category": "library",
+      "description": "Three built-in read-only playlists computed from the play log and local_tracks: Most played (last 90 days, top 50), Recently added (local files, last 30 days) and Not played lately (played 5+ times, not in 60 days). No rule editor in this step.",
+      "rationale": "Rediscovering music the user already likes requires scrolling history or folders. Navidrome smart playlists use playcount, lastplayed and dateadded; Feishin ships a smart playlist editor for Navidrome. Depends on listening-stats.",
+      "size": "S",
+      "roadmap": true,
+      "scores": {
+        "user_impact": 4,
+        "feasibility": 4,
+        "alignment": 4,
+        "risk": 5,
+        "time_to_delivery": 4
+      },
+      "acceptance_criteria": [
+        "Most played, Recently added and Not played lately appear in the Library and play like other playlists",
+        "They are read-only and hidden when empty",
+        "Lists refresh when opened, not on every play",
+        "Each list query runs in under 100 ms"
+      ]
+    },
+    {
+      "id": "autoplay-radio",
+      "title": "Keep playing similar music when the queue ends (radio)",
+      "priority": "high",
+      "category": "playback",
+      "description": "When the last queued track ends, append 10 to 20 related tracks, with a Radio toggle in the queue and Start radio on each track row. Seeds: YouTube Mix list (list=RD<videoId>) via the bundled yt-dlp; Deezer public /artist/{id}/radio; other sources fall back to Deezer by artist name and play through the match engine.",
+      "rationale": "Listening stops in silence when the queue runs out. YouTube Music (wrapped by Pear Desktop) autoplays by default. Deezer /artist/{id}/radio and /related and ListenBrainz LB Radio answered without a key (checked live 2026-12-24).",
+      "size": "M",
+      "roadmap": true,
+      "scores": {
+        "user_impact": 5,
+        "feasibility": 3,
+        "alignment": 5,
+        "risk": 3,
+        "time_to_delivery": 3
+      },
+      "acceptance_criteria": [
+        "With Radio on, 10 to 20 tracks are queued before the last track ends, with no extra gap",
+        "Start radio on a track row replaces the upcoming queue with radio tracks",
+        "No track from the current session or the last 50 plays is added",
+        "If the seed source fails the Deezer fallback is used; if all fail playback stops with a toast saying why",
+        "Radio tracks are marked in the queue and can be removed"
+      ]
+    },
+    {
+      "id": "unified-search",
+      "title": "Search all sources at once",
+      "priority": "high",
+      "category": "search",
+      "description": "An All chip in the SourcePicker that queries every searchable, connected source in parallel through /api/search/:source and renders a section per source as each answers, capped at 5 results with a More from X link.",
+      "rationale": "To find a song the user must guess which of five services has it and search each in turn (SearchView.jsx searches one source). The multi-source design is the product differentiator, and single-source comparables do not offer this.",
+      "size": "M",
+      "roadmap": true,
+      "scores": {
+        "user_impact": 4,
+        "feasibility": 4,
+        "alignment": 5,
+        "risk": 4,
+        "time_to_delivery": 3
+      },
+      "acceptance_criteria": [
+        "All appears first in the SourcePicker when two or more sources can search",
+        "Each section renders as soon as its source answers; a slow or failed source does not block others",
+        "Sources that need a missing connection are skipped with a one-line note",
+        "More from X switches to that single source with the same query",
+        "The first section is visible in under 1.5 s on a normal connection"
+      ]
+    },
+    {
+      "id": "mini-player",
+      "title": "Add a compact always-on-top mini player window",
+      "priority": "medium",
+      "category": "playback",
+      "description": "A small always-on-top Tauri window (about 360 x 96) with cover, title, play/pause, next and seek, toggled from the player bar and the tray, sharing state through Tauri events. Desktop only.",
+      "rationale": "Users working in other apps want controls visible without the full window. Pear Desktop ships picture-in-picture; Feishin added a mini player mode (#347, #2506).",
+      "size": "S",
+      "roadmap": true,
+      "scores": {
+        "user_impact": 3,
+        "feasibility": 4,
+        "alignment": 4,
+        "risk": 4,
+        "time_to_delivery": 4
+      },
+      "acceptance_criteria": [
+        "A toggle in the player bar and the tray opens an always-on-top compact window and hides the main one",
+        "Controls and seek bar stay in sync with the main player",
+        "The window position is remembered",
+        "The mini player is not offered in the web build",
+        "No second audio element or server process is added"
+      ]
+    },
+    {
+      "id": "cloud-account-self-service",
+      "title": "Let users change password, download their data and delete their cloud account",
+      "priority": "medium",
+      "category": "auth",
+      "description": "Settings > Accounts gains Change password, Download my data (JSON of playlists, history, plays, settings, connections without tokens) and Delete cloud account (confirmed by typing the account name; deletes D1 rows and stored provider tokens). Extends the not-built list in ROADMAP Stage 9.",
+      "rationale": "A user who wants to leave, or suspects a leaked password, must ask the owner. ROADMAP Stage 9 lists changing the cloud password and deleting the account as not built, and the cloud holds Google and SoundCloud tokens.",
+      "size": "M",
+      "roadmap": true,
+      "scores": {
+        "user_impact": 3,
+        "feasibility": 4,
+        "alignment": 4,
+        "risk": 4,
+        "time_to_delivery": 4
+      },
+      "acceptance_criteria": [
+        "Change password requires the current password and signs out other sessions",
+        "Download my data returns JSON with playlists, history, plays and settings and no tokens or password hashes",
+        "Delete cloud account requires typing the account name, deletes all D1 rows for the user and signs out",
+        "The new Worker routes are rate-limited and covered by tests"
+      ]
+    },
+    {
+      "id": "loudness-normalization",
+      "title": "Even out volume between tracks and sources",
+      "priority": "medium",
+      "category": "playback",
+      "description": "A Normalize volume switch (on by default) that applies EBU R128 loudnorm in the existing ffmpeg transcode with its own cache-key suffix; local files with ReplayGain tags use the tag gain on the client.",
+      "rationale": "Five sources mastered at different levels make users adjust the volume on every track. Pear Desktop ships audio-compressor; Feishin ships ReplayGain (#2747, #2758). Pear users ask for an off switch (#954, #3386).",
+      "size": "M",
+      "roadmap": false,
+      "scores": {
+        "user_impact": 4,
+        "feasibility": 3,
+        "alignment": 4,
+        "risk": 3,
+        "time_to_delivery": 3
+      }
+    },
+    {
+      "id": "usage-insights",
+      "title": "Add opt-in local usage counters and an in-app feedback prompt",
+      "priority": "medium",
+      "category": "other",
+      "description": "An off-by-default switch that keeps anonymous local counters (sessions, plays and searches per source, queue ends, drops, feature use) shown in Settings > System with Copy report, plus a one-time What is missing? box after the 10th session. Nothing is sent automatically.",
+      "rationale": "The owner has no usage data, so every priority is a guess. The 2026-09-07 report proposed an events table that was never built; the play report shows the local pattern works.",
+      "size": "S",
+      "roadmap": false,
+      "scores": {
+        "user_impact": 2,
+        "feasibility": 4,
+        "alignment": 4,
+        "risk": 5,
+        "time_to_delivery": 4
+      }
+    },
+    {
+      "id": "equalizer",
+      "title": "Add a 10-band equalizer with presets",
+      "priority": "low",
+      "category": "playback",
+      "description": "A 10-band equalizer with presets and a preamp built from Web Audio BiquadFilterNodes. Needs Access-Control-Allow-Origin on /stream for the Tauri origin and crossOrigin on the audio element, otherwise the graph outputs silence.",
+      "rationale": "Laptop speakers and cheap headphones need tone adjustment; today users need an OS-level tool. Pear Desktop ships an equalizer plugin; Feishin EQ (#1013, #2654).",
+      "size": "M",
+      "roadmap": false,
+      "scores": {
+        "user_impact": 3,
+        "feasibility": 3,
+        "alignment": 3,
+        "risk": 3,
+        "time_to_delivery": 3
+      }
+    },
+    {
+      "id": "crossfade",
+      "title": "Crossfade between tracks",
+      "priority": "low",
+      "category": "playback",
+      "description": "Optional 1 to 12 s crossfade using a second audio element that starts the already-prepared next track while the first fades out. Off by default; skipped between consecutive tracks of the same local album.",
+      "rationale": "Hard stops and gaps between tracks in a mix. Pear Desktop ships a crossfade plugin (which breaks on YouTube changes, #4775); Feishin users request crossfade (#1859).",
+      "size": "L",
+      "roadmap": false,
+      "scores": {
+        "user_impact": 3,
+        "feasibility": 2,
+        "alignment": 3,
+        "risk": 2,
+        "time_to_delivery": 2
+      }
+    }
+  ]
+}
