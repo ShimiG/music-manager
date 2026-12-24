@@ -37,7 +37,7 @@ history are stored in a local **SQLite** file.
   **`middleware/`** — `requireAuth` (our JWT), `requireExistingUser`, and
   `sourceToken` (attaches the user's stored token for any `:source`, or answers
   `SOURCE_NOT_CONNECTED` / `SOURCE_TOKEN_EXPIRED`; tokens come decrypted and
-  refreshed from `services/connections.js`). The legacy alias routes use it too.
+  refreshed from `services/connections.js`).
   **`config/db.js`** — SQLite schema + indexes (Node's built-in `node:sqlite`).
 
 ### Two kinds of login
