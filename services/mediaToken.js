@@ -26,11 +26,10 @@ function issueMediaToken(userId) {
     return { token, expiresAt: Date.now() + MEDIA_TOKEN_TTL_SEC * 1000 };
 }
 
-/** Returns the token's payload, or null when it is missing, invalid or expired. */
-function verifyMediaToken(token) {
+function readMediaToken(token, options) {
     if (typeof token !== 'string' || token.length === 0 || token.length > MAX_TOKEN_LENGTH) return null;
     try {
-        const payload = jwt.verify(token, process.env.JWT_SECRET, { algorithms: ['HS256'] });
+        const payload = jwt.verify(token, process.env.JWT_SECRET, { ...options, algorithms: ['HS256'] });
         if (payload.purpose !== 'media') return null;
         if (typeof payload.exp !== 'number') return null;
         if (!Number.isInteger(payload.userId) || payload.userId <= 0) return null;
@@ -40,4 +39,20 @@ function verifyMediaToken(token) {
     }
 }
 
-module.exports = { issueMediaToken, verifyMediaToken, MEDIA_TOKEN_TTL_SEC };
+/** Returns the token's payload, or null when it is missing, invalid or expired. */
+function verifyMediaToken(token) {
+    return readMediaToken(token);
+}
+
+/**
+ * Whose token this is, even when it has expired; null when this server did not
+ * sign it. Only for saying whose refused request it was (services/playReport.js),
+ * never for letting a request in. The signature is still checked, so that
+ * nobody can put entries in another account's list.
+ */
+function mediaTokenAccount(token) {
+    const payload = readMediaToken(token, { ignoreExpiration: true });
+    return payload ? payload.userId : null;
+}
+
+module.exports = { issueMediaToken, verifyMediaToken, mediaTokenAccount, MEDIA_TOKEN_TTL_SEC };

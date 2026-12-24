@@ -127,12 +127,12 @@ describe('keeping the record', () => {
         expect(reason.length).toBeLessThanOrEqual(300);
     });
 
-    it("shows an account its own plays and those that are nobody's; everything when asked for all", () => {
+    it("shows an account only its own plays; everything, with those that are nobody's, when asked for all", () => {
         start('mine', { userId: 1 }).emit('close');
         start('theirs', { userId: 2 }).emit('close');
         playReport.rejected({ query: { source: 'soundcloud', videoId: '42' } }, 'too many requests');
-        expect(playReport.recent({ userId: 1 }).map((p) => p.id)).toEqual(['42', 'mine']);
-        expect(playReport.recent({ userId: 2 }).map((p) => p.id)).toEqual(['42', 'theirs']);
+        expect(playReport.recent({ userId: 1 }).map((p) => p.id)).toEqual(['mine']);
+        expect(playReport.recent({ userId: 2 }).map((p) => p.id)).toEqual(['theirs']);
         expect(playReport.recent().map((p) => p.id)).toEqual(['42', 'theirs', 'mine']);
         expect(playReport.recent({ source: 'soundcloud', id: '42' })).toEqual([expect.objectContaining({ status: 'failed', reason: 'too many requests', ms: 0 })]);
         expect(playReport.recent({ userId: 1, source: 'youtube', id: 'theirs' })).toEqual([]);
@@ -159,6 +159,27 @@ describe('keeping the record', () => {
         // Said again: the same entry, not another.
         playReport.playerSaid({ userId: 1, source: 'youtube', id: 'theirs', text: '' });
         expect(playReport.recent({ userId: 1 })).toEqual([expect.objectContaining({ player: 'an error with no description' })]);
+    });
+
+    it("knows whose request was turned away from its media token, and does not let one account's replace another's", () => {
+        const { issueMediaToken } = require('../services/mediaToken');
+        const turnAway = (videoId, t) => playReport.rejected({ query: { videoId, t } }, 'too many requests');
+        turnAway('first', issueMediaToken(1).token);
+        turnAway('second', issueMediaToken(2).token);
+        turnAway('second-again', issueMediaToken(2).token);
+        // Not signed by this server: it cannot put an entry in account 1's list.
+        turnAway('forged', jwt.sign({ userId: 1, purpose: 'media' }, 'another secret', { expiresIn: '1h' }));
+        expect(playReport.recent({ userId: 1 }).map((p) => p.id)).toEqual(['first']);
+        expect(playReport.recent({ userId: 2 }).map((p) => p.id)).toEqual(['second-again']);
+        expect(playReport.recent().map((p) => p.id)).toEqual(['forged', 'second-again', 'first']);
+    });
+
+    it("adds what the player said to nobody's entry only for the owner", () => {
+        playReport.rejected({ query: { videoId: 'nobodys' } }, 'too many requests');
+        const said = { source: 'youtube', id: 'nobodys', text: 'the connection failed' };
+        expect(playReport.playerSaid({ ...said, userId: 2 }).reason).toBe(playReport.NEVER_ARRIVED);
+        expect(playReport.recent().map((p) => p.player)).toEqual(['the connection failed', null]);
+        expect(playReport.playerSaid({ ...said, userId: 1, owner: true }).reason).toBe('too many requests');
     });
 
     it('keeps one entry for a burst of requests turned away, so it cannot push the plays out', () => {
@@ -253,13 +274,29 @@ describe('through the server', () => {
     it('notes a play whose media token was refused, which no handler sees', async () => {
         const res = await request(app).get('/stream?videoId=eeeeeeeeeee&t=not-a-token');
         expect(res.statusCode).toBe(401);
-        const [latest] = await plays(2, '?id=eeeeeeeeeee');
+        expect(await plays(2, '?id=eeeeeeeeeee')).toEqual([]); // nobody's: only the owner sees it
+        const [latest] = await plays(1, '?id=eeeeeeeeeee');
         expect(latest).toMatchObject({ status: 'failed', source: 'youtube' });
         expect(latest.reason).toMatch(/media token/);
         // Not for /duration, and not for a request that only prepares.
         await request(app).get('/duration?videoId=fffffffffff');
         await request(app).get('/stream?videoId=fffffffffff&prepare=1');
         expect(await plays(1, '?id=fffffffffff')).toEqual([]);
+    });
+
+    it('shows a play refused for an expired media token to its own account and the owner, not to others (issue #120)', async () => {
+        await db.run(`INSERT INTO users (id, username, password) VALUES (3, 'third', 'x')`);
+        const expired = jwt.sign({ userId: 2, purpose: 'media' }, process.env.JWT_SECRET, { expiresIn: -60 });
+        expect((await request(app).get(`/stream?videoId=ggggggggggg&t=${expired}`)).statusCode).toBe(401);
+        expect(await plays(3)).toEqual([]);
+        expect(await plays(2, '?id=ggggggggggg')).toHaveLength(1);
+        expect(await plays(1, '?id=ggggggggggg')).toHaveLength(1);
+        // Reporting a player error for the same track does not reveal it either.
+        const body = { source: 'youtube', id: 'ggggggggggg', message: 'it failed' };
+        const other = await request(app).post('/api/system/plays/player-error').set(authFor(3)).send(body);
+        expect(other.body.play.reason).not.toMatch(/media token/);
+        const own = await request(app).post('/api/system/plays/player-error').set(authFor(2)).send(body);
+        expect(own.body.play.reason).toMatch(/media token/);
     });
 
     it("takes the player's own error and puts it with the play", async () => {
@@ -275,7 +312,7 @@ describe('through the server', () => {
         expect(known.body.play.player).toMatch(/media error 4/);
         // One it has never heard of.
         const unknown = await send(2, { source: 'youtube', id: 'zzzzzzzzzzz', message: 'the connection failed (media error 2)' });
-        expect(unknown.body.play).toMatchObject({ status: 'failed', reason: 'no request for this track reached the server', player: 'the connection failed (media error 2)' });
+        expect(unknown.body.play).toMatchObject({ status: 'failed', reason: 'no request for this track from this account reached the server', player: 'the connection failed (media error 2)' });
         expect((await plays(2, '?id=zzzzzzzzzzz'))).toHaveLength(1);
     });
 
@@ -285,7 +322,7 @@ describe('through the server', () => {
     });
 
     // Last on purpose: it uses up the address's allowance for this file's app.
-    it('notes a request turned away by the rate limit, for whoever looks', async () => {
+    it('notes a request turned away by the rate limit, for the account it came from', async () => {
         let limited = null;
         for (let i = 0; i < 70 && !limited; i++) {
             const res = await request(app).get(withMedia('/stream?videoId=ddddddddddd&prepare=1', 1));
@@ -293,7 +330,8 @@ describe('through the server', () => {
         }
         expect(limited).not.toBeNull();
         expect(limited.body).toMatchObject({ code: 'RATE_LIMITED' });
-        const [latest] = await plays(2, '?limit=1');
+        expect(await plays(2, '?id=ddddddddddd')).toEqual([]);
+        const [latest] = await plays(1, '?limit=1');
         expect(latest).toMatchObject({ source: 'youtube', id: 'ddddddddddd', status: 'failed', ms: 0 });
         expect(latest.reason).toMatch(/too many requests for audio/);
     });
