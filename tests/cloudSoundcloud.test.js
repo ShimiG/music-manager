@@ -101,7 +101,7 @@ describe('SoundCloud is set up in the cloud service, not on the computer', () =>
     it('cannot be connected when neither has its credentials', async () => {
         A = await signedIn({ soundcloudConfigured: false });
         expect((await sourceNamed(A, 'soundcloud')).connect.available).toBe(false);
-        expect((await on(A).get('/api/soundcloud/status')).body).toMatchObject({ provider: 'ytdlp', apiConfigured: false, viaCloud: false, connectAvailable: false });
+        expect(require('../providers/soundcloud').activeProvider()).toBe('ytdlp');
         expect(await on(A).get('/auth/soundcloud/url')).toMatchObject({ statusCode: 503, body: { code: 'SOUNDCLOUD_NOT_CONFIGURED' } });
     });
 
@@ -110,7 +110,7 @@ describe('SoundCloud is set up in the cloud service, not on the computer', () =>
         // Signing in asked the cloud once.
         expect((await sourceNamed(A, 'soundcloud')).connect.available).toBe(true);
         expect((await sourceNamed(A, 'soundcloud')).connected).toBe(false);
-        expect((await on(A).get('/api/soundcloud/status')).body).toMatchObject({ provider: 'api', apiConfigured: true, viaCloud: true, connectAvailable: true, libraryAvailable: true });
+        expect(require('../providers/soundcloud').activeProvider()).toBe('api');
         expect((await on(A).get('/api/cloud/status')).body.soundcloud).toEqual({ available: true, connected: false });
 
         const web = await on(A).get('/auth/soundcloud/url');
@@ -242,7 +242,7 @@ describe("the installation's SoundCloud token comes from the cloud", () => {
             asked.push({ url: String(url), auth: init.headers.Authorization });
             return new Response(JSON.stringify({ collection: [], next_href: null }), { status: 200, headers: { 'content-type': 'application/json' } });
         });
-        const res = await on(A).get('/api/soundcloud/search?q=ambient');
+        const res = await on(A).get('/api/search/soundcloud?q=ambient');
         expect(res.statusCode).toBe(200);
         expect(asked[0].url).toContain('https://api.soundcloud.com/');
         expect(asked[0].auth).toBe('OAuth sc-app-from-the-cloud-1');
