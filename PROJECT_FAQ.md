@@ -47,18 +47,9 @@ Music Manager connects to the following services. Credentials are configured thr
 
 Music Manager does not expose or connect to any MCP server, does not call a hosted AI model at runtime, and contains no analytics or telemetry SDK. Spotify, Apple Music and Tidal are not integrated.
 
-## How AI was used
+## How AI was used in development
 
-Music Manager was developed with AI used in two stages.
-
-- Stage one, AI as a learning tool: the developer wrote the code personally and used Gemini to explain concepts and techniques they did not yet know, explicitly asking it not to write the code.
-- Stage two, AI as an implementer: to speed up development, the developer moved to Claude Code and let it implement updates to the project. This work followed a roadmap and build phases the developer designed at the start of the project and updated along the way, and development was broken into small increments.
-
-Review process: the developer configured Claude Code to always explain the reasoning behind every change. The developer reviews each change by reading its full explanation and then testing the result personally, in addition to the tests run after each update.
-
-Automated agents: three Claude Code agents, defined in `.claude/agents/`, run through GitHub Actions. The Exploiter boots the app and attempts real exploits against it each week; The Clogger turns its findings into a prioritized remediation plan with a suggested fix for each; the Product Discovery agent compares the app with similar products every two weeks and writes a prioritized feature roadmap. Their reports open pull requests, and each finding or suggestion becomes a GitHub issue.
-
-Secrets: the developer never pastes secrets into an AI tool; CI passes only the tokens the AI GitHub Action needs to run, through GitHub's encrypted repository secrets. The code worked on with AI contains no credentials.
+AI was used in two stages. In the first stage it was a learning tool: I wrote the code myself and used Gemini to explain concepts and techniques I did not yet know, explicitly asking it not to write the code for me. In the second stage, to speed up development, I moved to Claude Code and let it implement updates to the project. That work followed a roadmap and build phases I designed at the start of the project and updated along the way. Development was broken into small increments. I configured Claude Code to always explain the reasoning behind every change, and I review each change by reading its full explanation and then testing the result myself, in addition to the tests run after each update. I never paste API keys, tokens or other secrets into any AI tool, and the code I work on with AI contains no credentials.
 
 ## Known limitations
 
