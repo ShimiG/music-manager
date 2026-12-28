@@ -1,0 +1,244 @@
+{
+  "run": {
+    "agent": "exploiter",
+    "date": "2026-12-28",
+    "target": "http://localhost:3999",
+    "labels": [
+      "security"
+    ],
+    "report_url": "reports/security/2026-12-28.md"
+  },
+  "findings": [
+    {
+      "id": "match-override-global-any-account",
+      "title": "Restrict match overrides and deletions so one account cannot change what other accounts play",
+      "severity": "medium",
+      "status": "confirmed",
+      "category": "authorization",
+      "location": "app.js:275,277 (POST /api/match/override, DELETE /api/match/:source/:id); controllers/matchController.js:191-203 (override), 238-247 (forget); services/matcher/index.js:684-701 (setOverride), 740-747 (forget)",
+      "description": "track_matches is one global table. Any signed-in account, not only the owner, can set a manual override (which YouTube video plays for a Spotify track) or delete a match, and the change applies to every account on the installation. On a shared or hosted installation, one user can silently replace what other users hear for a track with any YouTube video, or wipe good matches so they have to be found again (costing YouTube Music / yt-dlp calls).",
+      "evidence": "As bob (non-owner, id 2): POST /api/match/override {\"source\":\"spotify\",\"id\":\"4uLU6hMCjMI75M1A2tKUQC\",\"videoId\":\"AAAAAAAAAAA\"} -> 204. As alice (id 1): GET /api/match/spotify/4uLU6hMCjMI75M1A2tKUQC -> 200 {\"status\":\"matched\",\"videoId\":\"AAAAAAAAAAA\",\"method\":\"manual\",\"manual\":true}. As bob: DELETE /api/match/spotify/4uLU6hMCjMI75M1A2tKUQC -> 204 (the global row was removed).",
+      "suggested_fix": "In app.js, add settingsController.requireOwner to POST /api/match/override (line 275) and DELETE /api/match/:source/:id (line 277), after requireAuth: `app.post('/api/match/override', requireAuth, requireExistingUser, settingsController.requireOwner, matchController.override);`. The client calls neither route, so the UI is unaffected. POST /api/match/report stays open to everyone, so other users can still flag a bad match for the owner. Verify: in tests/matchRoutes.test.js, a non-owner gets 403 SETTINGS_OWNER_ONLY on both routes and the owner keeps 204 (update existing cases that use a second account). A per-user override layer is the larger alternative if non-owners need to correct matches themselves."
+    },
+    {
+      "id": "cloud-login-unconfigured-url-adopts-owner",
+      "title": "Stop unauthenticated sign-in from choosing the cloud address and taking over the oldest local account",
+      "severity": "medium",
+      "status": "potential",
+      "category": "authentication",
+      "location": "controllers/cloudController.js:99-102 (canSetAddress), 120-128 (localUserFor), 130-187 (login); app.js:259 (POST /api/cloud/login, no requireAuth)",
+      "description": "When the installation has no cloud address (no CLOUD_URL, nothing built in, none saved), POST /api/cloud/login accepts a `url` from an unauthenticated caller. If the address passes checkCloudUrl and the sign-in there succeeds, the address is saved as the installation's cloud service, and localUserFor() maps the new sign-in to the oldest account with no cloud link (normally the owner, id 1). accounts.adoptLocalAccounts() then folds every other pre-cloud account into it. So whoever first answers sign-in from an address of their choosing gets the owner session and every pre-cloud account's data, and later users' sign-ins (with their password-derived keys) go to that address. Preconditions: the server is reachable (desktop binds 127.0.0.1, so only local processes; a hosted Render site where CLOUD_URL was left unset is reachable from the internet) and no cloud address is set. The address must be public https (netGuard), and the attempt counts against authLimiter (20 per 15 min). The design note says this is intended for first-time setup, but taking over existing accounts goes beyond trust-on-first-use.",
+      "evidence": "Static (code path). Dynamic, offline: GET /api/cloud/info -> {\"configured\":false,\"canSetAddress\":true} on the test instance, which already had two accounts (alice id 1, bob id 2) and no cloud links. Unauthenticated POST /api/cloud/login {\"username\":\"x\",\"password\":\"y\",\"url\":\"https://127.0.0.1\"} -> 400 CLOUD_BAD_URL (private address refused); with url=https://<local hostname, resolves to 10.1.0.43> -> 502 CLOUD_UNREACHABLE (cause: host not on the public internet). Not taken further: finishing the sign-in needs a cloud service on a public https address, which is out of scope, so the account-mapping step was not run.",
+      "suggested_fix": "In controllers/cloudController.js login(), accept a typed `url` only on an installation with no accounts yet. Just before computing `typed`, if `url` was given and `await db.get('SELECT 1 FROM users LIMIT 1')` returns a row, answer 409 {code:'CLOUD_ADDRESS_OWNER_ONLY'} (\"The owner sets the cloud address in Settings, Accounts\"). A brand-new installation keeps first-run setup from the login screen, but nobody can choose the address that decides who gets the existing accounts. The owner's 16 Nov 2026 decision to adopt pre-cloud accounts stays as it is, but only happens against an address from CLOUD_URL, the build, or the owner. Also refuse a typed url when hosting.publicUrl() is set (hosted sites must use CLOUD_URL), and make server.js warn at start when hosted with no CLOUD_URL. Verify: with two existing users and no address, login with a url gets 409 and nothing is saved; with an empty users table it still works (tests/cloudConnect.test.js with tests/helpers/fakeCloud.js)."
+    },
+    {
+      "id": "local-folders-any-account-host-home",
+      "title": "Limit adding local music folders to the installation owner",
+      "severity": "low",
+      "status": "potential",
+      "category": "authorization",
+      "location": "app.js:237 (POST /api/local/folders, requireAuth only); services/localLibrary.js:99-109 (configuredRoots), 216-230 (addFolder)",
+      "description": "Any signed-in account can add a folder anywhere under the server account's home folder (and /media, /mnt, /run/media), which belongs to the person running the server, not to that account. The folder is then scanned and its audio files become streamable for that account. The response also returns the server's real home path. Local files are turned off on hosted sites (LOCAL_FILES=off), and desktop binds to loopback, so this only matters for an installation with more than one account.",
+      "evidence": "As bob (non-owner): POST /api/local/folders {\"path\":\"~\"} -> 201 {\"id\":\"1\",\"path\":\"/home/runner\"}. Folder ownership itself holds: alice could not list or delete bob's folder (GET -> [], DELETE /api/local/folders/1 -> 404). The folder was removed afterwards (204). Not shown: streaming a specific owner file (the test home had no audio files indexed).",
+      "suggested_fix": "In app.js:237, add settingsController.requireOwner to POST /api/local/folders, so only the person whose computer it is can index folders under its home or mounts. Listing, rescanning and removing stay per user, as now. If non-owners must keep local files, check instead in services/localLibrary.js addFolder() that non-owners can only use LOCAL_MUSIC_ROOTS entries, not os.homedir(). Verify: in tests/localFiles.test.js, a second account gets 403 on POST /api/local/folders and the owner still gets 201. The LocalFoldersPanel should show the 403 message."
+    },
+    {
+      "id": "cloud-url-no-ssrf-guard",
+      "title": "Refuse private and loopback addresses for the cloud service URL",
+      "severity": "medium",
+      "status": "attempted-failed",
+      "category": "ssrf",
+      "location": "services/cloud/client.js:37-40,121-122 (publicLookup, namesPrivateHost check); services/netGuard.js; services/cloud/sync.js:85-109",
+      "description": "Fixed since 2026-11-16. The cloud address must be https with no path, private addresses written out are refused, and names are checked at connect time with a guarded DNS lookup. Redirects are not followed.",
+      "evidence": "As owner alice, PUT /api/cloud/url with http://127.0.0.1:3999 -> 400 \"must start with https://\"; https://127.0.0.1, https://localhost, https://foo.localhost, https://[::1], https://169.254.169.254, https://0x7f000001 -> 400 CLOUD_BAD_URL (private); https://<local hostname -> 10.1.0.43> -> 502, cause \"the host is not on the public internet\"; file:///etc/passwd -> 400; https://192.168.1.1/../x -> 400 (path not allowed). Unauthenticated login with url=https://127.0.0.1 -> 400 CLOUD_BAD_URL.",
+      "suggested_fix": ""
+    },
+    {
+      "id": "artwork-colors-ssrf-attempted",
+      "title": "Server-side fetch of cover art cannot reach local or private addresses",
+      "severity": "info",
+      "status": "attempted-failed",
+      "category": "ssrf",
+      "location": "app.js:264; controllers/artworkController.js; services/artworkColors.js:74-100 (guardedLookup, URL checks)",
+      "description": "GET /api/artwork/colors?url= makes the server download an image. Only plain https URLs (no credentials, no port) are accepted, and the host must resolve only to public addresses. That is checked on the socket, and each redirect is checked again.",
+      "evidence": "As bob: url=http://127.0.0.1/x.png, file:///etc/passwd, https://user:pw@example.invalid/a.png, https://example.invalid:8443/a.png -> 400 \"Only plain https image URLs are accepted.\"; https://127.0.0.1, https://localhost, https://127.1, https://0x7f000001, https://[::1], https://[::ffff:127.0.0.1], https://169.254.169.254/latest/meta-data, https://10.0.0.1, https://<local hostname> -> 200 {\"status\":\"none\"} with the log line \"Cover colours: That host is not on the public internet.\" No connection was made.",
+      "suggested_fix": ""
+    },
+    {
+      "id": "media-endpoints-unauthenticated-transcode-dos",
+      "title": "Require a media token on /stream and /duration",
+      "severity": "medium",
+      "status": "attempted-failed",
+      "category": "dos",
+      "location": "app.js:285-290; middleware/requireMediaToken.js; services/mediaToken.js",
+      "description": "Media routes need a short-lived media token (purpose \"media\") and are rate-limited (60 per minute per IP).",
+      "evidence": "GET /stream?videoId=x (no t) -> 401 MEDIA_TOKEN_REQUIRED; t=<session token> -> 401 MEDIA_TOKEN_REQUIRED; media token used as a Bearer session -> 401. 64 rapid /duration calls with a valid token -> 60x 400 then 4x 429; further requests -> 429.",
+      "suggested_fix": ""
+    },
+    {
+      "id": "jwt-verify-no-algorithm-pin",
+      "title": "Pin JWT verification to HS256 and require expiry and purpose",
+      "severity": "low",
+      "status": "attempted-failed",
+      "category": "authentication",
+      "location": "middleware/requireAuth.js:17-31; services/mediaToken.js:30-41",
+      "description": "Sessions are verified with algorithms:[\"HS256\"], must carry exp, purpose \"session\" and a positive integer userId.",
+      "evidence": "GET /history with: no header -> 401; \"abc.def.ghi\" -> 401; alg=none token (userId 1) -> 401; token signed with a wrong secret -> 401; expired token -> 401; correctly signed token without exp -> 401; without purpose -> 401; media token -> 401. Header \"x-user-id: 1\" with no token -> 401; with bob's token -> bob's own (empty) history.",
+      "suggested_fix": ""
+    },
+    {
+      "id": "idor-playlists-history-attempted",
+      "title": "Per-user ownership on playlists and history",
+      "severity": "info",
+      "status": "attempted-failed",
+      "category": "authorization",
+      "location": "controllers/playlistController.js (assertPlaylistOwnership); controllers/historyController.js",
+      "description": "Playlist and history queries are scoped to req.userId from the verified token.",
+      "evidence": "alice created playlist 1 and added a track. As bob: GET /api/custom-playlists/1/tracks -> 404; POST a track to it -> 404; DELETE its track -> 404; DELETE the playlist -> 404; GET /api/custom-playlists -> []. alice's track was still there. alice logged history \"secret-song\"; bob GET /history and /history?userId=1 -> [].",
+      "suggested_fix": ""
+    },
+    {
+      "id": "stream-path-traversal-attempted",
+      "title": "Validate videoId, seek and source on the media routes (path traversal and argument injection)",
+      "severity": "info",
+      "status": "attempted-failed",
+      "category": "path-traversal",
+      "location": "controllers/YouTubeController.js (isValidVideoId); controllers/transcode.js:125-143 (isValidCacheKey, parseSeek, cachePathFor); controllers/localController.js:51-62; services/localLibrary.js:113-193,422-444",
+      "description": "IDs are matched against strict patterns before any file or process work. yt-dlp/ffmpeg are started with execFile/spawn argument arrays (no shell), and local files go to ffmpeg as file:<path>. Local folders are resolved from a configured root by walking real directory entries, then realpath-checked.",
+      "evidence": "With a valid media token: videoId=../../etc/passwd, ..%2F..%2Fetc%2Fpasswd, --exec=id, -o/tmp/x, dQw4w9WgXcQ;id -> 400 Invalid videoId; source=local&videoId=../../etc/passwd -> 400; source=soundcloud&videoId=--exec=id -> 400; seek=\"1 -i /etc/passwd\" and seek=1e99 -> 400 Invalid seek parameter; /duration?videoId=../../etc/passwd -> 400. POST /api/local/folders with /etc, ~/../../etc, / -> 403 LOCAL_NOT_ALLOWED. The cache folder stayed empty.",
+      "suggested_fix": ""
+    },
+    {
+      "id": "sql-injection-attempted",
+      "title": "Parameterised queries on playlist, history and search",
+      "severity": "info",
+      "status": "attempted-failed",
+      "category": "injection",
+      "location": "controllers/playlistController.js; controllers/historyController.js; providers/local.js; services/localLibrary.js",
+      "description": "All queries tested use bound parameters.",
+      "evidence": "GET /api/custom-playlists/1%20OR%201=1/tracks -> 404; POST /api/custom-playlists {\"name\":\"x'); DROP TABLE users;--\"} -> 201, stored literally; GET /history?limit=1;DROP TABLE users&offset=1' OR '1'='1 -> 200 []; GET /api/search/local?q=%' OR 1=1-- -> 200 {\"items\":[]}. The users table still had 2 rows.",
+      "suggested_fix": ""
+    },
+    {
+      "id": "reflected-xss-search-query-attempted",
+      "title": "No reflected or rendered HTML from user input",
+      "severity": "info",
+      "status": "attempted-failed",
+      "category": "injection",
+      "location": "app.js:305-307 (404), controllers/streamingController.js:22-31; client/src",
+      "description": "Errors use fixed messages and JSON with nosniff. User-supplied text (track titles, player-error messages) is stored and returned as JSON only, and the client has no dangerouslySetInnerHTML/innerHTML/eval sinks (React escapes text).",
+      "evidence": "GET /%3Cscript%3Ealert(1)%3C/script%3E -> 404 {\"error\":\"Not found\"}; /stream?source=<script>... -> 400 \"Unsupported streaming source\" (not echoed). Track title \"<img src=x onerror=alert(1)>\" and player-error message of the same kind are returned in application/json with X-Content-Type-Options: nosniff. grep of client/src for dangerouslySetInnerHTML|innerHTML|eval( -> no matches.",
+      "suggested_fix": ""
+    },
+    {
+      "id": "rate-limits-attempted",
+      "title": "Brute-force and flood limits on sign-in and media",
+      "severity": "info",
+      "status": "attempted-failed",
+      "category": "dos",
+      "location": "app.js:94-123, 259, 289-290",
+      "description": "authLimiter (20 per 15 min) on POST /api/cloud/login, mediaLimiter (60 per minute) on /stream and /duration, and a 1000 per 15 min baseline. trust proxy is off unless TRUST_PROXY is set, so X-Forwarded-For cannot pick a new bucket.",
+      "evidence": "24 POST /api/cloud/login, each with a different X-Forwarded-For (203.0.113.N): requests 18-24 -> 429 (3 earlier login attempts counted too, 20 total). Media: see media-endpoints-unauthenticated-transcode-dos. X-RateLimit-Limit: 1000 on other routes.",
+      "suggested_fix": ""
+    },
+    {
+      "id": "owner-only-routes-attempted",
+      "title": "Owner-only settings, log and cloud address",
+      "severity": "info",
+      "status": "attempted-failed",
+      "category": "authorization",
+      "location": "app.js:182,206-207,250-251; controllers/settingsController.js:29-37",
+      "description": "Service credentials, the cloud address and the server log are changed or read only by the owner (lowest user id).",
+      "evidence": "As bob: GET /api/system/log -> 403 SETTINGS_OWNER_ONLY; PUT /api/settings/services/soundcloud -> 403; PUT /api/cloud/url -> 403.",
+      "suggested_fix": ""
+    },
+    {
+      "id": "oauth-state-forgery-attempted",
+      "title": "OAuth callbacks reject missing or forged state",
+      "severity": "info",
+      "status": "attempted-failed",
+      "category": "authentication",
+      "location": "app.js:198,212; controllers/authController.js; controllers/soundcloudController.js",
+      "description": "The Google and SoundCloud callbacks need a signed state, and the error text is fixed (not reflected).",
+      "evidence": "GET /auth/google/callback?code=x -> 400 \"Missing state...\"; with state=<alg none JWT, userId 1> -> 400 \"Invalid or expired state...\"; GET /auth/soundcloud/callback?code=x&state=abc -> 400. GET /auth/google/url?return=https://evil.example -> 503 SOURCE_NOT_CONFIGURED (no credentials set, so no redirect was built; open redirect not testable offline).",
+      "suggested_fix": ""
+    },
+    {
+      "id": "health-endpoint-any-authenticated-user",
+      "title": "Show helper and Node versions in /api/health only to the owner",
+      "severity": "low",
+      "status": "attempted-failed",
+      "category": "info-disclosure",
+      "location": "app.js:146-154; services/health.js",
+      "description": "Fixed since 2026-11-16: non-owners see only the app version, platform and whether binaries were found. Exact Node/ffmpeg/yt-dlp versions go to the owner only.",
+      "evidence": "As bob: GET /api/health -> 200 {\"version\":\"2.3.0\",\"node\":null,...,\"ffmpeg\":{\"available\":true,\"version\":null}}. As alice (owner): \"node\":\"v22.24.0\", ffmpeg \"7.0.2-static\". Without a token -> 401.",
+      "suggested_fix": ""
+    },
+    {
+      "id": "secret-in-logs-attempted",
+      "title": "No session or media tokens in the server log or play report",
+      "severity": "info",
+      "status": "attempted-failed",
+      "category": "info-disclosure",
+      "location": "services/logFile.js; services/playReport.js; controllers/transcode.js:283 (withoutAddresses)",
+      "description": "After the whole run (many requests carrying t=<media token> and Bearer tokens), the log and play report held no token values.",
+      "evidence": "grep \"eyJ\" in server stdout and logs/server.log -> 0 matches; GET /api/system/log?lines=500 (owner) -> no JWTs; GET /api/system/plays?limit=50 -> 0 matches.",
+      "suggested_fix": ""
+    },
+    {
+      "id": "cors-origin-restriction-info",
+      "title": "CORS restricted to known client origins",
+      "severity": "info",
+      "status": "info",
+      "category": "other",
+      "location": "app.js:64-80",
+      "description": "Only the Vite dev server, the Tauri webviews, CLIENT_ORIGIN and the hosted site's own address are allowed. Unknown origins get 403. Requests with no Origin (native <audio>, curl) are allowed, which is why the media token exists.",
+      "evidence": "Origin: https://evil.example on /history -> 403; Origin: null -> 403; preflight from evil.example to /api/cloud/login -> 403; Origin: http://localhost:5173 -> Access-Control-Allow-Origin echoed.",
+      "suggested_fix": ""
+    },
+    {
+      "id": "security-headers-info",
+      "title": "Helmet security headers present",
+      "severity": "info",
+      "status": "info",
+      "category": "other",
+      "location": "app.js:44-60",
+      "description": "Helmet defaults are applied (a page CSP is used when the client is served).",
+      "evidence": "GET / -> Content-Security-Policy (default-src 'self'; object-src 'none'; frame-ancestors 'self' ...), HSTS, X-Content-Type-Options: nosniff, X-Frame-Options: SAMEORIGIN, Referrer-Policy: no-referrer, COOP/CORP same-origin; no X-Powered-By.",
+      "suggested_fix": ""
+    },
+    {
+      "id": "generic-error-handler-masks-status-codes",
+      "title": "Return 4xx for malformed or oversized request bodies instead of 500",
+      "severity": "info",
+      "status": "info",
+      "category": "other",
+      "location": "app.js:312-330",
+      "description": "Fixed since 2026-11-16: errors the HTTP layer marks as client errors get their own status with a fixed message, and everything else is a generic 500 with no detail.",
+      "evidence": "POST /api/cloud/login with body \"{bad\" -> 400 {\"error\":\"Malformed request.\"}; 1.1 MB JSON body -> 413.",
+      "suggested_fix": ""
+    },
+    {
+      "id": "prod-dependency-vulns",
+      "title": "Keep production dependencies free of known vulnerabilities",
+      "severity": "info",
+      "status": "info",
+      "category": "dependency",
+      "location": "package.json / package-lock.json; client/package.json / client/package-lock.json",
+      "description": "npm audit --omit=dev: root has 1 moderate (semver 7.7.4, GHSA-rfgr-cjwv-66j6, ReDoS in range parsing; CVSS AV:L), reached through jsonwebtoken. jsonwebtoken only parses fixed ranges of its own, never user input, so it cannot be reached from a request. client: 0 production vulnerabilities.",
+      "evidence": "npm audit --omit=dev --json (root) -> {\"moderate\":1,\"total\":1}: semver >=7.0.0 <7.8.6 via jsonwebtoken@9.0.3 and auto-changelog. client -> total 0. Fix available (npm audit fix).",
+      "suggested_fix": "Low priority, since it cannot be reached from a request: refresh the lock file so semver is 7.8.6 or later (`npm update semver`, or let the root `npm audit fix` do it), then run `npm test`."
+    },
+    {
+      "id": "dev-dependency-vulns",
+      "title": "Update development tooling with known vulnerabilities (vite, cross-spawn, minimatch)",
+      "severity": "info",
+      "status": "info",
+      "category": "dependency",
+      "location": "package-lock.json (jest/eslint tree); client/package.json:31 (vite ^7.3.7); client/package-lock.json",
+      "description": "Development-only. client: vite 7.3.7 is critical (GHSA-p4f5-76q4-ffq7, RCE when the dev server is exposed to the network). client/vite.config.js sets no server.host, so the dev server listens on localhost only by default and is not exposed unless someone runs vite --host. Root and client: cross-spawn 7.0.6 critical (Windows-only command/argument injection, via eslint/jest), minimatch 11.0.5 high (ReDoS / memory, via eslint/jest/glob), plus moderates in the jest tree, glob, semver 6. None ships in the server bundle. Render builds with --include=dev, but these run only at build time.",
+      "evidence": "npm audit --json: root total 20 (1 critical cross-spawn, 1 high minimatch, 18 moderate jest/glob/semver/test-exclude); client total 4 (2 critical vite + cross-spawn, 1 high minimatch, 1 moderate semver). All have fixAvailable=true.",
+      "suggested_fix": "Run `npm audit fix` in the root and `npm audit fix` in client/. This brings vite to 7.3.8 or later, cross-spawn past 7.1.0, minimatch past 11.0.7 and semver to patched versions (all have fixAvailable=true). Then run `npm test`, `npm run lint` and `npm run build --prefix client`. Until vite is updated, do not start the dev server with --host."
+    }
+  ]
+}
